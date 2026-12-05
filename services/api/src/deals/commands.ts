@@ -240,6 +240,11 @@ export async function createOffer(
               ${delivery?.method ?? null}, ${delivery?.feeKobo ?? null})
     `;
     await syncDeadline(sql, deal!.id, "OFFERED", deal!.state_token);
+    // The deal's conversation (made by the deals_ensure_conversation trigger) only
+    // shows in the inbox once it has activity — an offer made without chatting first
+    // is that activity, or neither side would ever see the thread.
+    await sql`update public.conversations set last_message_at = now()
+      where listing_id = ${p.listingId} and buyer_id = ${p.buyerId}`;
     await sql`
       insert into public.outbox (topic, payload, deal_id, event_seq)
       values ('deal.created',
@@ -533,6 +538,10 @@ export async function transition(
               ${updated[0]!.delivery?.method ?? null}, ${updated[0]!.delivery?.feeKobo ?? null})
     `;
     await syncDeadline(sql, p.dealId, to, newToken, updated[0]!.terms);
+    // A deal moving (countered, accepted, paid, released…) is news in its thread:
+    // bring the conversation to the top of both inboxes.
+    await sql`update public.conversations set last_message_at = now()
+      where listing_id = ${deal.listing_id} and buyer_id = ${deal.buyer_id}`;
     await sql`
       insert into public.outbox (topic, payload, deal_id, event_seq)
       values ('deal.transition',

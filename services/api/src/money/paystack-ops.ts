@@ -112,12 +112,9 @@ export async function handlePaystackEvent(db: Sql, ev: Event): Promise<void> {
       const tx = d as unknown as PaystackTxn;
       const out = await applyPaystackCharge(db, tx);
       const [p] = await db<{ deal_id: string }[]>`select deal_id from public.payments where reference = ${tx.reference}`;
-      if (out === "refund_late") {
-        await db`
-          insert into public.outbox (topic, payload, deal_id)
-          values ('paystack.refund_late', ${db.json({ dealId: p!.deal_id, reference: tx.reference, amount: tx.amount })}, ${p!.deal_id})`;
-        await exception(db, p!.deal_id, "charge.success", "late_payment_refunding", { reference: tx.reference, amount: tx.amount });
-      } else if (out === "mismatch" || out === "unknown") {
+      // refund_late (queued once) and mismatch (parked + recorded) are handled in
+      // applyPaystackCharge, so the sweeper's path does the same.
+      if (out === "unknown") {
         await exception(db, p?.deal_id ?? null, "charge.success", out, { reference: tx.reference, amount: tx.amount, currency: tx.currency });
       }
       return;

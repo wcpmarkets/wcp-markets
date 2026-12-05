@@ -17,6 +17,8 @@ import {
   principalOf,
   type DealDelivery,
 } from "../deals/delivery.js";
+import { idem } from "./idem.js";
+import { rateLimit } from "../middleware/rate-limit.js";
 
 /**
  * M3 — offers/deals + chat. Buyers open offers on listings; both parties drive the
@@ -210,7 +212,8 @@ const DealActionSchema = z
   .openapi("DealAction");
 
 const MessageCreateSchema = z
-  .object({ body: z.string().min(1).max(2000) })
+  // Same rules as POST /conversations/{id}/messages (trimmed, so a body of spaces is refused).
+  .object({ body: z.string().trim().min(1).max(2000) })
   .openapi("MessageCreate");
 
 const iso = (v: string | Date): string => (typeof v === "string" ? v : v.toISOString());
@@ -319,8 +322,6 @@ function toDeal(d: DealRow, uid: string): DealOut {
   };
 }
 
-const idem = (c: { req: { header: (n: string) => string | undefined } }) =>
-  c.req.header("idempotency-key") ?? undefined;
 
 export function registerDeals(app: OpenAPIHono<AuthEnv>) {
   // ── POST /listings/{id}/offers — open an offer (genesis) ────────────────────
@@ -611,6 +612,14 @@ export function registerDeals(app: OpenAPIHono<AuthEnv>) {
       if (deal.state === "ACCEPTED") {
         // 13b-nodelivery: the seller delivers but no fee is agreed — escrow can't total.
         if (feePending(deal.delivery)) return c.json({ error: "delivery_fee_pending" }, 409);
+        // Goods that sold out or were taken down since the offer was agreed: stop here,
+        // before money moves. payment_confirmed would refund it as "oversold", but the
+        // buyer's processing fee isn't refundable. (Services aren't stock; a shortlet's
+        // dates were taken when it was booked.)
+        const [l] = await db<{ ok: boolean }[]>`
+          select coalesce(l.lane = 'services' or coalesce(d.terms ? 'booking', false) or (l.status = 'active' and l.stock >= d.qty), false) as ok
+          from public.deals d join public.listings l on l.id = d.listing_id where d.id = ${id}`;
+        if (l && !l.ok) return c.json({ error: "listing_unavailable" }, 409);
         // The buyer pays what they saw, or nothing: a fee pinned since then must be seen first.
         if (typeof expected.expectedTotalKobo === "number") {
           // The rail pay is about to pick (an ACCEPTED deal is re-railed below).
@@ -865,7 +874,11 @@ export function registerDeals(app: OpenAPIHono<AuthEnv>) {
       summary: "Send a chat message (party only)",
       tags: ["deals"],
       security: [{ bearerAuth: [] }],
-      middleware: [auth] as const,
+      // The same per-user budget as the conversation endpoint (shared prefix).
+      middleware: [
+        auth,
+        rateLimit({ prefix: "msg", limit: 60, windowSecs: 60, keys: (c) => [(c.get("user") as { sub: string }).sub] }),
+      ] as const,
       request: {
         params: z.object({ id: z.string().uuid() }),
         body: { content: { "application/json": { schema: MessageCreateSchema } } },

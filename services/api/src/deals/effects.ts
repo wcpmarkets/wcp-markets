@@ -268,6 +268,12 @@ export const EFFECTS: Partial<Record<DealAction, Effect>> = {
   payment_confirmed: async (sql, { deal, seq, providerRef, confirmedAmountKobo }) => {
     const principal = principalOf(deal);
     const amountHeld = confirmedAmountKobo ?? principal + buyerFeeKobo(principal);
+    // What's held must cover the deal and its fee. A short hold (a stale checkout
+    // confirmed after the principal changed) would credit escrow with money never
+    // collected — refuse it; the caller refunds instead.
+    if (amountHeld < principal + buyerFeeKobo(principal)) {
+      throw new Error(`payment_confirmed: held ${amountHeld} < principal ${principal} + fee for deal ${deal.id}`);
+    }
     const fee = amountHeld - principal;
     await writeHold(sql, {
       dealId: deal.id,

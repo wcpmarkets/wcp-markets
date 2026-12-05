@@ -7,6 +7,7 @@ import { cancellationSplit } from "../deals/effects.js";
 import { bookingRoles, type StageRow } from "../deals/stages.js";
 import { ownedPaths, PhotoPathsSchema } from "./attachments.js";
 import { isBlockedEitherWay } from "../profiles/summary.js";
+import { idem } from "./idem.js";
 
 /**
  * Phase 3 E — Property shortlets (designs 13g-shortlet, 22a-shortlet, -booked, -host).
@@ -80,8 +81,6 @@ const DAY_MS = 86_400_000;
 const lagosToday = () => new Date(Date.now() + 3_600_000).toISOString().slice(0, 10);
 const validDate = (d: string) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().startsWith(d);
 
-const idem = (c: { req: { header: (n: string) => string | undefined } }) =>
-  c.req.header("idempotency-key") ?? undefined;
 
 export function registerBookings(app: OpenAPIHono<AuthEnv>) {
   // ── POST /listings/{id}/bookings — a guest books dates (22a-shortlet) ────────

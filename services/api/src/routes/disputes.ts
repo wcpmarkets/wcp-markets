@@ -6,6 +6,7 @@ import { transition } from "../deals/commands.js";
 import { isStaffAdmin } from "../deals/admin.js";
 import { userSummaries, UserSummarySchema } from "../profiles/summary.js";
 import { LISTING_IMAGES_BUCKET, createSignedDownloadUrl } from "../supabase.js";
+import { idem } from "./idem.js";
 
 /**
  * M6 — disputes. A buyer opens a dispute (→ DISPUTED, 24h auto-refund clock); the
@@ -172,8 +173,6 @@ function stubCase(
   };
 }
 
-const idem = (c: { req: { header: (n: string) => string | undefined } }) =>
-  c.req.header("idempotency-key") ?? undefined;
 const SELECT = `deal_id, opened_by, reason, buyer_evidence, seller_response, seller_evidence, buyer_photo_paths, seller_photo_paths,
   status, resolution, resolved_by, resolution_note, created_at, responded_at, resolved_at`;
 

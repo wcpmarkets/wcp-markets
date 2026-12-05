@@ -389,15 +389,22 @@ export function registerConversations(app: OpenAPIHono<AuthEnv>) {
         select true as ok from public.conversations where id = ${id} and ${user.sub} in (buyer_id, seller_id)
       `;
       if (!conv) return c.json({ error: "not_found" }, 404);
-      // The latest `limit` messages (after the cursor), returned oldest first.
-      const rows = await db<MsgRow[]>`
-        select * from (
-          select id, conversation_id, deal_id, sender_id, body, kind, meta, created_at
-          from public.messages
-          where conversation_id = ${id} ${q.after != null ? db`and id > ${q.after}` : db``}
-          order by id desc limit ${q.limit ?? 100}
-        ) x order by id
-      `;
+      // No cursor: the latest `limit` messages. With `after` (catching up): the next
+      // `limit` after it, so a client that was away for more than a page gets them in
+      // order and pages on, rather than only the newest and a silent gap. Oldest first.
+      const rows = q.after != null
+        ? await db<MsgRow[]>`
+            select id, conversation_id, deal_id, sender_id, body, kind, meta, created_at
+            from public.messages
+            where conversation_id = ${id} and id > ${q.after}
+            order by id limit ${q.limit ?? 100}`
+        : await db<MsgRow[]>`
+            select * from (
+              select id, conversation_id, deal_id, sender_id, body, kind, meta, created_at
+              from public.messages
+              where conversation_id = ${id}
+              order by id desc limit ${q.limit ?? 100}
+            ) x order by id`;
       return c.json(rows.map(toMessage), 200);
     },
   );

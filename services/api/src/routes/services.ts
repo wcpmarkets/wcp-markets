@@ -10,6 +10,7 @@ import { StagePlanSchema } from "./deals.js";
 import { AVAILABILITY, COVERAGE_KM, SERVICE_CATALOG } from "../data/services.js";
 import { isState, areaCentre } from "../data/ng-regions.js";
 import { UserSummarySchema, isBlockedEitherWay, userSummaries } from "../profiles/summary.js";
+import { idem } from "./idem.js";
 
 /**
  * Phase 3 D — Services: quote-first (design 22c, 22c-quote, 22c-inbox, 22c-quotebuild).
@@ -408,7 +409,7 @@ export function registerServices(app: OpenAPIHono<AuthEnv>) {
         sellerId: user.sub,
         priceKobo: b.priceKobo,
         terms: { service: req.service, scope: b.scope ?? null, startsAt: b.startsAt ?? null, milestones: staged },
-        idempotencyKey: c.req.header("idempotency-key") ?? undefined,
+        idempotencyKey: idem(c),
       });
       if (!r.ok) {
         if (r.code === "request_not_found") return c.json({ error: "not_found" }, 404);

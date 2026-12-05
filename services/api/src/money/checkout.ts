@@ -119,6 +119,13 @@ export async function openCheckout(db: Sql, dealId: string, buyerId: string): Pr
 
 export type ApplyOutcome = "confirmed" | "replay" | "late_confirmed" | "mismatch" | "unknown" | "refund_late" | "not_success";
 
+async function recordException(db: Sql, dealId: string | null, kind: string, detail: string, payload: unknown) {
+  await db`
+    insert into public.reconciliation_exceptions (deal_id, kind, detail, payload)
+    values (${dealId}, ${kind}, ${detail}, ${db.json(payload as never)})`;
+  console.warn(`[paystack] ${kind} ${dealId ?? "-"} → ${detail} (recorded)`);
+}
+
 /**
  * Apply a Paystack transaction we've been told about (webhook) or looked up
  * (sweeper). Idempotent: the transition is keyed on the reference. The amount must be
@@ -132,12 +139,21 @@ export async function applyPaystackCharge(db: Sql, tx: PaystackTxn): Promise<App
   const [p] = await db<PaymentRow[]>`select * from public.payments where reference = ${tx.reference}`;
   if (!p) return "unknown";
   if (tx.status !== "success") return "not_success";
-  if (tx.currency !== "NGN" || tx.amount !== Number(p.gross_kobo)) return "mismatch";
+  if (tx.currency !== "NGN" || tx.amount !== Number(p.gross_kobo)) {
+    // Money taken for the wrong amount needs a person: park the row so it isn't
+    // re-verified every minute (and doesn't starve the sweeper's batch), record it once.
+    const parked = await db`update public.payments set status = 'mismatch', updated_at = now() where id = ${p.id} and status <> 'mismatch' returning id`;
+    if (parked.length) await recordException(db, p.deal_id, "charge.success", "mismatch", { reference: tx.reference, amount: tx.amount, currency: tx.currency });
+    return "mismatch";
+  }
   const net = Number(p.net_kobo);
+  // Only an open, given-up or parked checkout becomes paid — never one refunded. (A
+  // correct charge.success after a mismatched one is the real payment; the mismatch
+  // stays recorded in reconciliation_exceptions.)
   const markPaid = () => db`
     update public.payments set status = 'success', psp_fee_kobo = ${tx.fees ?? null}, channel = ${tx.channel ?? null},
       paid_at = ${tx.paid_at ? new Date(tx.paid_at) : new Date()}, updated_at = now()
-    where id = ${p.id}`;
+    where id = ${p.id} and status in ('initialized', 'abandoned', 'mismatch', 'success')`;
 
   const confirm = () => transition(db, {
     dealId: p.deal_id,
@@ -152,8 +168,11 @@ export async function applyPaystackCharge(db: Sql, tx: PaystackTxn): Promise<App
   if (r.code === "idempotency_reuse") { await markPaid(); return "replay"; }
 
   // Late: the checkout was given up on, but nothing else happened to the deal.
-  const [d] = await db<{ state: string; buyer_id: string }[]>`select state, buyer_id from public.deals where id = ${p.deal_id}`;
-  if (d?.state === "ACCEPTED") {
+  const [d] = await db<{ state: string; buyer_id: string; principal_kobo: string | number }[]>`select state, buyer_id, principal_kobo from public.deals where id = ${p.deal_id}`;
+  // Only if what was paid still covers the deal: a delivery fee pinned since this
+  // checkout opened changes the principal, and escrow must never book more than it holds.
+  const q = d ? quote("paystack", Number(d.principal_kobo)) : null;
+  if (d?.state === "ACCEPTED" && q && q.principalKobo + q.buyerFeeKobo === net) {
     const re = await transition(db, { dealId: p.deal_id, actor: "BUYER", actorId: d.buyer_id, action: "pay", idempotencyKey: `paystack-late:${tx.reference}` });
     if (re.ok) {
       r = await confirm();
@@ -161,7 +180,17 @@ export async function applyPaystackCharge(db: Sql, tx: PaystackTxn): Promise<App
     }
   }
   // Paid for a deal that can't take it any more: give it back (see refundLatePayment).
-  await db`update public.payments set status = 'refunded_late', psp_fee_kobo = ${tx.fees ?? null}, updated_at = now() where id = ${p.id}`;
+  // Queued here, once (the status flip is the guard), so the webhook and the sweeper —
+  // whichever sees the charge first — both lead to exactly one refund.
+  const flipped = await db`
+    update public.payments set status = 'refunded_late', psp_fee_kobo = ${tx.fees ?? null}, updated_at = now()
+    where id = ${p.id} and status <> 'refunded_late' returning id`;
+  if (flipped.length) {
+    await db`
+      insert into public.outbox (topic, payload, deal_id)
+      values ('paystack.refund_late', ${db.json({ dealId: p.deal_id, reference: tx.reference, amount: tx.amount })}, ${p.deal_id})`;
+    await recordException(db, p.deal_id, "charge.success", "late_payment_refunding", { reference: tx.reference, amount: tx.amount });
+  }
   return "refund_late";
 }
 
@@ -174,24 +203,48 @@ export async function expireStaleCheckouts(db: Sql): Promise<{ confirmed: number
     where status = 'initialized' and created_at < now() - make_interval(mins => ${CHECKOUT_TTL_MIN})
     order by created_at limit 20`;
   for (const p of stale) {
-    let tx: PaystackTxn | null = null;
-    try { tx = await verifyTransaction(p.reference); } catch (e) {
-      // Never initialized at Paystack (or unknown there): nothing was paid.
-      if (!(e instanceof PaystackError && (e.status === 400 || e.status === 404))) throw e;
+    // One checkout Paystack can't answer for must not stop the rest of the batch.
+    try {
+      let tx: PaystackTxn | null = null;
+      try { tx = await verifyTransaction(p.reference); } catch (e) {
+        // Never initialized at Paystack (or unknown there): nothing was paid.
+        if (!(e instanceof PaystackError && (e.status === 400 || e.status === 404))) throw e;
+      }
+      if (tx?.status === "success") {
+        const out = await applyPaystackCharge(db, tx);
+        if (out === "confirmed" || out === "late_confirmed" || out === "replay") confirmed++;
+        continue;
+      }
+      if (tx && ["ongoing", "pending", "processing", "queued"].includes(tx.status)) continue; // still moving — next tick
+      // Guarded: the charge.success webhook may have marked it paid since we asked.
+      const gave = await db`update public.payments set status = 'abandoned', updated_at = now() where id = ${p.id} and status = 'initialized' returning id`;
+      if (!gave.length) continue;
+      // No other checkout open for this deal → put it back to ACCEPTED so the buyer can retry.
+      const [other] = await db`select 1 from public.payments where deal_id = ${p.deal_id} and status = 'initialized' limit 1`;
+      if (!other) {
+        await transition(db, { dealId: p.deal_id, actor: "SYSTEM", action: "payment_failed", idempotencyKey: `paystack-abandoned:${p.reference}` });
+      }
+      abandoned++;
+    } catch (e) {
+      console.error(`[sweeper] checkout ${p.reference} failed:`, e);
     }
-    if (tx?.status === "success") {
-      const out = await applyPaystackCharge(db, tx);
-      if (out === "confirmed" || out === "late_confirmed" || out === "replay") confirmed++;
-      continue;
+  }
+
+  // A Paystack deal stuck in PAYMENT_PENDING with no checkout row at all: the pay
+  // transition committed but the request died before a checkout was opened. Nothing
+  // was charged, so hand it back to ACCEPTED like an abandoned checkout.
+  const orphans = await db<{ id: string; state_token: string }[]>`
+    select d.id, d.state_token from public.deals d
+    where d.state = 'PAYMENT_PENDING' and d.payment_provider = 'paystack' and d.updated_at < now() - interval '15 minutes'
+      and not exists (select 1 from public.payments p where p.deal_id = d.id and p.status in ('initialized', 'success', 'mismatch'))
+    limit 20`;
+  for (const o of orphans) {
+    try {
+      const r = await transition(db, { dealId: o.id, actor: "SYSTEM", action: "payment_failed", idempotencyKey: `checkout-orphan:${o.state_token}` });
+      if (r.ok) abandoned++;
+    } catch (e) {
+      console.error(`[sweeper] orphaned PAYMENT_PENDING ${o.id} failed:`, e);
     }
-    if (tx && ["ongoing", "pending", "processing", "queued"].includes(tx.status)) continue; // still moving — next tick
-    await db`update public.payments set status = 'abandoned', updated_at = now() where id = ${p.id}`;
-    // No other checkout open for this deal → put it back to ACCEPTED so the buyer can retry.
-    const [other] = await db`select 1 from public.payments where deal_id = ${p.deal_id} and status = 'initialized' limit 1`;
-    if (!other) {
-      await transition(db, { dealId: p.deal_id, actor: "SYSTEM", action: "payment_failed", idempotencyKey: `paystack-abandoned:${p.reference}` });
-    }
-    abandoned++;
   }
   return { confirmed, abandoned };
 }
