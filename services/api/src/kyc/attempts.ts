@@ -77,13 +77,13 @@ const RESULT: Partial<Record<SmileStatus, { title: string; body: string }>> = {
   clear: { title: "You're verified", body: "Your ID check passed — payouts are unlocked." },
   attention: {
     title: "Your ID check needs another try",
-    body: "I couldn't confirm it automatically. Try again in good, even light with your face fully in the frame.",
+    body: "Couldn't confirm it automatically. Try again in good, even light with your face fully in the frame.",
   },
   block: {
     title: "Your ID check didn't match",
     body: "Check the number, and that your names are exactly as on your BVN/NIN, then try again.",
   },
-  error: { title: "Your ID check didn't finish", body: "I couldn't reach the ID service to finish it. Try again." },
+  error: { title: "Your ID check didn't finish", body: "Couldn't reach the ID service to finish it. Try again." },
 };
 
 async function notifyResult(db: Sql, a: Attempt, status: SmileStatus): Promise<void> {
