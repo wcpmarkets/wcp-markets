@@ -8673,6 +8673,8 @@ export interface components {
         };
         DealDetail: components["schemas"]["Deal"] & {
             events: components["schemas"]["DealEvent"][];
+            /** Format: uuid */
+            conversationId?: string | null;
         };
         DealAction: {
             /** @enum {string} */

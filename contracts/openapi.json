@@ -3864,6 +3864,13 @@
                 "items": {
                   "$ref": "#/components/schemas/DealEvent"
                 }
+              },
+              "conversationId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
               }
             },
             "required": [

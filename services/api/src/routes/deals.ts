@@ -7,7 +7,7 @@ import { CHECKOUT_TTL_MIN, openCheckout, quote, railFor, type Rail } from "../mo
 import { PaystackError } from "../money/paystack.js";
 import { rescaleStages, stageProblem, MAX_STAGES, type StageRow } from "../deals/stages.js";
 import { isBlockedEitherWay } from "../profiles/summary.js";
-import { markRead } from "./conversations.js";
+import { markRead } from "./read.js";
 import {
   DealDeliverySchema,
   DeliveryChoiceSchema,
@@ -157,6 +157,8 @@ const DealEventSchema = z
 
 const DealDetailSchema = DealSchema.extend({
   events: z.array(DealEventSchema),
+  /** The listing thread this deal lives in (deals_ensure_conversation) — the app drives the deal there. */
+  conversationId: z.string().uuid().nullable().optional(),
 }).openapi("DealDetail");
 
 const MessageSchema = z
@@ -463,9 +465,12 @@ export function registerDeals(app: OpenAPIHono<AuthEnv>) {
         select seq, actor, action, from_state, to_state, price_kobo, qty, reason, delivery_method, delivery_fee_kobo, created_at
         from public.deal_events where deal_id = ${id} order by seq
       `;
+      const [conv] = await db<{ id: string }[]>`
+        select id from public.conversations where listing_id = ${deal.listing_id} and buyer_id = ${deal.buyer_id}`;
       return c.json(
         {
           ...(await dealOut(db, deal, user.sub)),
+          conversationId: conv?.id ?? null,
           events: events.map((e) => ({
             seq: e.seq,
             actor: e.actor,

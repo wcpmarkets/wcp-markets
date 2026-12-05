@@ -3,6 +3,7 @@ import { auth, type AuthEnv } from "../middleware/auth.js";
 import { rateLimit } from "../middleware/rate-limit.js";
 import { getDb } from "../db.js";
 import type { Sql } from "../deals/commands.js";
+import { markRead } from "./read.js";
 import { LISTING_IMAGES_BUCKET, createSignedDownloadUrl } from "../supabase.js";
 import { UserSummarySchema, isBlockedEitherWay, userSummaries } from "../profiles/summary.js";
 import { ViewingSchema, toViewing, type ViewingRow } from "./viewings.js";
@@ -496,11 +497,3 @@ export function registerConversations(app: OpenAPIHono<AuthEnv>) {
   );
 }
 
-export async function markRead(db: Sql, id: string, me: string, conv: { buyer_id: string; seller_id: string }) {
-  if (conv.buyer_id === me) await db`update public.conversations set buyer_last_read_at = now() where id = ${id}`;
-  else await db`update public.conversations set seller_last_read_at = now() where id = ${id}`;
-  // Its message notifications (20l) are read too — you've seen the messages.
-  await db`
-    update public.notifications set read_at = now()
-    where user_id = ${me} and topic = 'messages' and read_at is null and data->>'conversationId' = ${id}`;
-}
