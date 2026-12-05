@@ -75,6 +75,8 @@ const ConversationPageSchema = z
     items: z.array(ConversationSchema),
     /** Pass as `before` for the next page; null when there are no more. */
     nextCursor: z.string().nullable(),
+    /** Pass back as beforeId with nextCursor: breaks ties between threads with the same time. */
+    nextCursorId: z.string().uuid().nullable().optional(),
     /** Conversations with unread messages, across all filters — for the tab badge. */
     unreadConversations: z.number().int().nonnegative(),
   })
@@ -278,6 +280,7 @@ export function registerConversations(app: OpenAPIHono<AuthEnv>) {
           filter: z.enum(["all", "buying", "selling", "unread"]).optional(),
           limit: z.coerce.number().int().min(1).max(50).optional(),
           before: z.string().datetime({ offset: true }).optional(),
+          beforeId: z.string().uuid().optional(),
         }),
       },
       responses: {
@@ -302,8 +305,12 @@ export function registerConversations(app: OpenAPIHono<AuthEnv>) {
           ${filter === "buying" ? db`and x.buyer_id = ${me}` : db``}
           ${filter === "selling" ? db`and x.seller_id = ${me}` : db``}
           ${filter === "unread" ? db`and x.unread > 0` : db``}
-          ${q.before ? db`and x.last_message_at < ${q.before}::timestamptz` : db``}
-        order by x.last_message_at desc, x.id
+          ${q.before
+            ? q.beforeId
+              ? db`and (date_trunc('milliseconds', x.last_message_at), x.id) < (${q.before}::timestamptz, ${q.beforeId}::uuid)`
+              : db`and date_trunc('milliseconds', x.last_message_at) < ${q.before}::timestamptz`
+            : db``}
+        order by date_trunc('milliseconds', x.last_message_at) desc, x.id desc
         limit ${limit + 1}
       `;
       const page = rows.slice(0, limit);
@@ -321,6 +328,7 @@ export function registerConversations(app: OpenAPIHono<AuthEnv>) {
         {
           items: await toConversations(db, me, page),
           nextCursor: rows.length > limit && last?.last_message_at ? iso(last.last_message_at) : null,
+          nextCursorId: rows.length > limit && last ? last.id : null,
           unreadConversations: n,
         },
         200,
@@ -488,7 +496,7 @@ export function registerConversations(app: OpenAPIHono<AuthEnv>) {
   );
 }
 
-async function markRead(db: Sql, id: string, me: string, conv: { buyer_id: string; seller_id: string }) {
+export async function markRead(db: Sql, id: string, me: string, conv: { buyer_id: string; seller_id: string }) {
   if (conv.buyer_id === me) await db`update public.conversations set buyer_last_read_at = now() where id = ${id}`;
   else await db`update public.conversations set seller_last_read_at = now() where id = ${id}`;
   // Its message notifications (20l) are read too — you've seen the messages.

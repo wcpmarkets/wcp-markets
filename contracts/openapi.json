@@ -921,6 +921,13 @@
               "null"
             ]
           },
+          "nextCursorId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
           "unreadConversations": {
             "type": "integer",
             "minimum": 0
@@ -6946,6 +6953,15 @@
             "required": false,
             "name": "before",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "beforeId",
+            "in": "query"
           }
         ],
         "responses": {
@@ -10026,13 +10042,43 @@
     },
     "/deals": {
       "get": {
-        "summary": "The caller's deals",
+        "summary": "The caller's deals, most recently updated first (paged: pass the last one's updatedAt + id)",
         "tags": [
           "deals"
         ],
         "security": [
           {
             "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "before",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "beforeId",
+            "in": "query"
           }
         ],
         "responses": {

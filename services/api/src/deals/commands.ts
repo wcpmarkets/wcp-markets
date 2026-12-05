@@ -171,6 +171,17 @@ async function syncDeadline(
       }
     }
   }
+  // The pay window runs from when the deal was AGREED, not from each failed checkout:
+  // an abandoned checkout drops back to ACCEPTED (payment_failed), and restarting the
+  // clock there let a buyer hold an item — or a shortlet's dates — indefinitely by
+  // reopening checkouts. A short grace still lets them finish the payment they began.
+  if (state === "ACCEPTED") {
+    from = sql`greatest(
+      coalesce((select e.created_at from public.deal_events e
+                where e.deal_id = ${dealId} and e.to_state = 'ACCEPTED' and e.action <> 'payment_failed'
+                order by e.seq desc limit 1), now()),
+      now() - make_interval(hours => ${hours}) + interval '30 minutes')`;
+  }
   await sql`
     insert into public.deal_deadlines (deal_id, due_at, action, state_token)
     values (${dealId}, ${from} + make_interval(hours => ${hours}), ${d.action}, ${token})

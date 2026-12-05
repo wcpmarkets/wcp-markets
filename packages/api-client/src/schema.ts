@@ -815,6 +815,7 @@ export interface paths {
                     filter?: "all" | "buying" | "selling" | "unread";
                     limit?: number;
                     before?: string;
+                    beforeId?: string;
                 };
                 header?: never;
                 path?: never;
@@ -3524,10 +3525,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The caller's deals */
+        /** The caller's deals, most recently updated first (paged: pass the last one's updatedAt + id) */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    limit?: number;
+                    before?: string;
+                    beforeId?: string;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -7971,6 +7976,8 @@ export interface components {
         ConversationPage: {
             items: components["schemas"]["Conversation"][];
             nextCursor: string | null;
+            /** Format: uuid */
+            nextCursorId?: string | null;
             unreadConversations: number;
         };
         MessageMeta: {

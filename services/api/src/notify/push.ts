@@ -99,6 +99,20 @@ async function forDeal(db: Sql, msg: NotifyMsg): Promise<Note[]> {
       tag: `deal:${d.id}`,
     });
   const byBuyer = ev.actor === "BUYER";
+  // A case that now waits on a person: tell every staff member (not one who is a party
+  // to it). Before, staff only saw it when reconcile flagged it after 48h.
+  const toStaff = async (t: string, b: string) => {
+    const staff = await db<{ user_id: string }[]>`
+      select user_id from public.staff_roles where user_id not in (${d.buyer_id}, ${d.seller_id})`;
+    for (const st of staff) {
+      out.push({
+        urgent: true, userId: st.user_id, topic: "orders", title: t, body: b,
+        key: `deal:${d.id}:${seq}:staff:${st.user_id}`,
+        // Not "deal": staff aren't a party, so the app can't open the deal for them.
+        data: { type: "staff_case", dealId: d.id }, tag: `staff:${d.id}`,
+      });
+    }
+  };
 
   switch (ev.action) {
     // ── Negotiation ──
@@ -137,10 +151,12 @@ async function forDeal(db: Sql, msg: NotifyMsg): Promise<Note[]> {
       else to("seller", "Paid — hand it over", `${buyer} paid ${price} into escrow for ${title}. Hand it off, then mark it handed off.`, true);
       break;
     case "payment_failed":
-      to("buyer", "Payment didn't go through", `Your payment for ${title} failed. You can try again from the deal.`);
+      // Usually a checkout closed or left unfinished, not a declined card.
+      to("buyer", "Payment not finished", `Your payment for ${title} wasn't completed. You can pay from the deal before it lapses.`);
       break;
     case "oversold":
       to("buyer", "Sold out — refund on its way", `${title} sold out before your payment landed. You're being refunded.`, true);
+      to("seller", "Sold out — buyer refunded", `${buyer}'s payment for ${title} arrived after it sold out, so they're being refunded. Check the listing's stock.`);
       break;
 
     // ── Fulfilment ──
@@ -158,6 +174,7 @@ async function forDeal(db: Sql, msg: NotifyMsg): Promise<Note[]> {
       break;
     case "check_out":
       to("seller", "Stay complete", `The stay at ${title} has ended and your payment has been released.`);
+      to("buyer", "Thanks for staying", `Your stay at ${title} has ended. Any caution deposit comes back within 48 hours unless the host reports damage.`);
       break;
     case "cancel_refund":
       to("buyer", "Deal cancelled — refund on its way", `${seller} couldn't complete ${title}. You're being refunded from escrow.`, true);
@@ -176,9 +193,11 @@ async function forDeal(db: Sql, msg: NotifyMsg): Promise<Note[]> {
       break;
     case "respond":
       to("buyer", "Seller responded", `${seller} responded to your dispute on ${title}. Our team will review it.`);
+      await toStaff("Dispute ready for review", `Both sides have answered on ${title}. It needs a decision.`);
       break;
     case "claim_deposit":
       to("buyer", "Deposit claim", `${seller} has claimed the caution deposit for ${title}. Our team will review it.`);
+      await toStaff("Deposit claim to review", `The host of ${title} claimed the caution deposit. It needs a decision.`);
       break;
     case "resolve_release":
     case "resolve_refund":

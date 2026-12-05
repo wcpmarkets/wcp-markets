@@ -7,6 +7,7 @@ import { CHECKOUT_TTL_MIN, openCheckout, quote, railFor, type Rail } from "../mo
 import { PaystackError } from "../money/paystack.js";
 import { rescaleStages, stageProblem, MAX_STAGES, type StageRow } from "../deals/stages.js";
 import { isBlockedEitherWay } from "../profiles/summary.js";
+import { markRead } from "./conversations.js";
 import {
   DealDeliverySchema,
   DeliveryChoiceSchema,
@@ -381,10 +382,17 @@ export function registerDeals(app: OpenAPIHono<AuthEnv>) {
     createRoute({
       method: "get",
       path: "/deals",
-      summary: "The caller's deals",
+      summary: "The caller's deals, most recently updated first (paged: pass the last one's updatedAt + id)",
       tags: ["deals"],
       security: [{ bearerAuth: [] }],
       middleware: [auth] as const,
+      request: {
+        query: z.object({
+          limit: z.coerce.number().int().min(1).max(100).optional(),
+          before: z.string().datetime({ offset: true }).optional(),
+          beforeId: z.string().uuid().optional(),
+        }),
+      },
       responses: {
         200: { description: "Deals", content: { "application/json": { schema: z.array(DealSchema) } } },
         401: { description: "Unauthorized" },
@@ -395,10 +403,18 @@ export function registerDeals(app: OpenAPIHono<AuthEnv>) {
       const user = c.get("user");
       const db = await getDb();
       if (!db) return c.json({ error: "db_unavailable" }, 503);
+      const q = c.req.valid("query");
+      // Paged on the millisecond value clients see (updatedAt), id breaking ties.
       const rows = await db<DealRow[]>`
         select * from public.deals
-        where buyer_id = ${user.sub} or seller_id = ${user.sub}
-        order by updated_at desc
+        where (buyer_id = ${user.sub} or seller_id = ${user.sub})
+          ${q.before
+            ? q.beforeId
+              ? db`and (date_trunc('milliseconds', updated_at), id) < (${q.before}::timestamptz, ${q.beforeId}::uuid)`
+              : db`and date_trunc('milliseconds', updated_at) < ${q.before}::timestamptz`
+            : db``}
+        order by date_trunc('milliseconds', updated_at) desc, id desc
+        limit ${q.limit ?? 50}
       `;
       return c.json(await dealsOut(db, rows, user.sub), 200);
     },
@@ -843,12 +859,15 @@ export function registerDeals(app: OpenAPIHono<AuthEnv>) {
       const rows = await db<
         { id: number | string; deal_id: string | null; sender_id: string; body: string; kind: MessageKind | null; meta: Record<string, unknown> | null; created_at: string | Date }[]
       >`
-        -- The deal's whole conversation, including chat from before the offer.
-        select m.id, m.deal_id, m.sender_id, m.body, m.kind, m.meta, m.created_at
-        from public.messages m
-        join public.conversations cv on cv.id = m.conversation_id
-        join public.deals d on d.listing_id = cv.listing_id and d.buyer_id = cv.buyer_id
-        where d.id = ${id} order by m.created_at, m.id
+        -- The deal's conversation, including chat from before the offer: the latest 200,
+        -- oldest first (the same window the thread view loads).
+        select * from (
+          select m.id, m.deal_id, m.sender_id, m.body, m.kind, m.meta, m.created_at
+          from public.messages m
+          join public.conversations cv on cv.id = m.conversation_id
+          join public.deals d on d.listing_id = cv.listing_id and d.buyer_id = cv.buyer_id
+          where d.id = ${id} order by m.id desc limit 200
+        ) t order by t.id
       `;
       return c.json(
         rows.map((m) => ({
@@ -905,12 +924,15 @@ export function registerDeals(app: OpenAPIHono<AuthEnv>) {
       if (await isBlockedEitherWay(db, deal.buyer_id, deal.seller_id)) return c.json({ error: "blocked" }, 403);
       // The messages_link trigger files it under the deal's conversation.
       const [m] = await db<
-        { id: number | string; deal_id: string; sender_id: string; body: string; created_at: string | Date }[]
+        { id: number | string; deal_id: string; conversation_id: string; sender_id: string; body: string; created_at: string | Date }[]
       >`
         insert into public.messages (deal_id, sender_id, body)
         values (${id}, ${user.sub}, ${body})
-        returning id, deal_id, sender_id, body, created_at
+        returning id, deal_id, conversation_id, sender_id, body, created_at
       `;
+      // Same as sending from the thread: you've read everything up to your own message
+      // (otherwise the inbox kept showing the thread unread to its own sender).
+      await markRead(db, m!.conversation_id, user.sub, deal);
       return c.json(
         { id: Number(m!.id), dealId: m!.deal_id, senderId: m!.sender_id, body: m!.body, kind: null, meta: null, createdAt: iso(m!.created_at) },
         201,
