@@ -4432,6 +4432,12 @@
               "string",
               "null"
             ]
+          },
+          "imageUrls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -4439,7 +4445,8 @@
           "title",
           "lane",
           "status",
-          "imageUrl"
+          "imageUrl",
+          "imageUrls"
         ]
       },
       "AdminDealEvent": {

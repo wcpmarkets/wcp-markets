@@ -5,7 +5,7 @@ import { getDb } from "../db.js";
 import { transition } from "../deals/commands.js";
 import { isStaffAdmin } from "../deals/admin.js";
 import { userSummaries, UserSummarySchema } from "../profiles/summary.js";
-import { LISTING_IMAGES_BUCKET, createSignedDownloadUrl } from "../supabase.js";
+import { LISTING_IMAGES_BUCKET, createSignedDownloadUrls } from "../supabase.js";
 import { idem } from "./idem.js";
 
 /**
@@ -95,7 +95,15 @@ const DisputeDetailSchema = z
       .object({ id: z.string().uuid(), state: z.string(), priceKobo: z.number().int(), qty: z.number().int(), createdAt: z.string() })
       .openapi("AdminDeal"),
     listing: z
-      .object({ id: z.string().uuid(), title: z.string(), lane: z.string(), status: z.string(), imageUrl: z.string().nullable() })
+      .object({
+        id: z.string().uuid(),
+        title: z.string(),
+        lane: z.string(),
+        status: z.string(),
+        imageUrl: z.string().nullable(),
+        /** Every listing photo, in the listing's order (the first is imageUrl). Current photos, not a snapshot at payment. */
+        imageUrls: z.array(z.string()),
+      })
       .nullable()
       .openapi("AdminDealListing"),
     buyer: UserSummarySchema,
@@ -507,12 +515,12 @@ export function registerDisputes(app: OpenAPIHono<AuthEnv>) {
           title: string | null;
           lane: string | null;
           status: string | null;
-          image_path: string | null;
+          image_paths: string[] | null;
           buyer_disputes_30d: number;
         }[]
       >`
         select d.id, d.state, d.price_kobo, d.qty, d.created_at, d.buyer_id, d.seller_id, d.listing_id,
-               l.title, l.lane, l.status, l.image_paths[1] as image_path,
+               l.title, l.lane, l.status, l.image_paths,
                (select count(*) from public.deal_events e
                 where e.action = 'dispute' and e.actor_id = d.buyer_id
                   and e.created_at > now() - interval '30 days')::int as buyer_disputes_30d
@@ -557,7 +565,7 @@ export function registerDisputes(app: OpenAPIHono<AuthEnv>) {
                 title: d.title,
                 lane: d.lane ?? "",
                 status: d.status ?? "",
-                imageUrl: d.image_path ? await createSignedDownloadUrl(LISTING_IMAGES_BUCKET, d.image_path) : null,
+                ...(await listingPhotos(d.image_paths)),
               }
             : null,
           buyer: people.get(d.buyer_id)!,
@@ -579,4 +587,10 @@ export function registerDisputes(app: OpenAPIHono<AuthEnv>) {
       );
     },
   );
+}
+
+/** Signs every listing photo for the console in one batch; a path that won't sign is left out. */
+async function listingPhotos(paths: string[] | null): Promise<{ imageUrl: string | null; imageUrls: string[] }> {
+  const urls = (await createSignedDownloadUrls(LISTING_IMAGES_BUCKET, paths ?? [])).filter((u): u is string => !!u);
+  return { imageUrl: urls[0] ?? null, imageUrls: urls };
 }

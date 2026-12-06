@@ -8857,6 +8857,7 @@ export interface components {
             lane: string;
             status: string;
             imageUrl: string | null;
+            imageUrls: string[];
         } | null;
         AdminDealEvent: {
             seq: number;
