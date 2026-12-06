@@ -7,7 +7,7 @@ import { adminApi } from "@/lib/admin";
 import { ADMIN_COOKIE, API_URL, SUPABASE_PUBLIC_KEY, SUPABASE_URL, cookieOptions } from "@/lib/admin-session";
 
 /** Staff sign in with their company address only (see the API's staff/identity.ts). */
-const STAFF_EMAIL = /^[^s@]+@wcpmarkets.com$/i;
+const STAFF_EMAIL = /^[^\s@]+@wcpmarkets\.com$/i;
 
 export type LoginState = { step: "email" | "code"; email?: string; error?: string };
 
@@ -23,7 +23,7 @@ export async function adminLogin(prev: LoginState, form: FormData): Promise<Logi
 
   if (prev.step === "email") {
     const email = String(form.get("email") ?? "").trim().toLowerCase();
-    if (!STAFF_EMAIL.test(email)) return { step: "email", error: "Use your @wcpmarkets.com email." };
+    if (!STAFF_EMAIL.test(email)) return { step: "email", error: "Use your WCP Markets work email." };
     try {
       const r = await fetch(`${API_URL}/admin/auth/code`, {
         method: "POST",
@@ -41,7 +41,8 @@ export async function adminLogin(prev: LoginState, form: FormData): Promise<Logi
 
   const email = prev.email ?? "";
   const code = String(form.get("code") ?? "").replace(/D/g, "");
-  if (code.length < 6) return { ...prev, error: "Enter the code from the email." };
+  // Supabase Auth sets the code's length (6–10 digits, in its email OTP settings).
+  if (code.length < 6 || code.length > 10) return { ...prev, error: "Enter the code from the email." };
   let s: { access_token?: string; refresh_token?: string; expires_at?: number } = {};
   try {
     // The code comes from Supabase Auth's email OTP; "magiclink" is its older type name.

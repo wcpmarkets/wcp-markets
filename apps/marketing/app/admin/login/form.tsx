@@ -1,19 +1,39 @@
 "use client";
 
 import Image from "next/image";
-import { useActionState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { adminLogin, type LoginState } from "../actions";
 
 const field =
   "w-full rounded-[var(--radius-input)] border border-line bg-canvas-alt px-4 py-3 text-base text-ink outline-none transition placeholder:text-faint focus:border-brand-cyan focus:ring-2 focus:ring-brand-cyan/25";
 
+/** How long an error strip stays before it slides away on its own (the app's notices: 6 s). */
+const NOTICE_MS = 6000;
+
 export function LoginForm({ notice }: { notice: string | null }) {
   const [state, action, pending] = useActionState<LoginState, FormData>(adminLogin, { step: "email" });
   const onCode = state.step === "code";
-  const message = state.error ?? (!onCode ? notice : null);
+
+  // Errors slide in from the top of the window, as the app's notice strip does, so the
+  // card never changes size. A fresh object per error, so the same message shows again.
+  const [toast, setToast] = useState<{ text: string } | null>(null);
+  useEffect(() => {
+    // After the first paint, so a notice carried in the URL slides in rather than appearing.
+    if (notice) requestAnimationFrame(() => setToast({ text: notice }));
+  }, [notice]);
+  useEffect(() => {
+    setToast(state.error ? { text: state.error } : null);
+  }, [state]);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), NOTICE_MS);
+    return () => clearTimeout(t);
+  }, [toast]);
 
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-12">
+      <ErrorStrip text={toast?.text ?? null} onDismiss={() => setToast(null)} />
+
       <div
         className="relative w-full max-w-[400px] rounded-[var(--radius-card-lg)] border border-line p-8"
         style={{ background: "var(--gradient-panel-deep)", boxShadow: "0 24px 60px rgba(0, 0, 0, 0.45)" }}
@@ -48,13 +68,14 @@ export function LoginForm({ notice }: { notice: string | null }) {
         <h1 className="mt-8 text-[26px] font-bold leading-tight tracking-[-0.5px] text-ink">
           {onCode ? "Check your email" : "Sign in to the console"}
         </h1>
-        <p className="mt-2 text-sm leading-relaxed text-muted">
+        {/* Always two lines tall, so both steps keep the same card height. */}
+        <p className="mt-2 min-h-[2lh] text-sm leading-relaxed text-muted">
           {onCode ? (
             <>
-              Enter the 6-digit code sent to <span className="font-medium text-ink-secondary">{state.email}</span>.
+              Enter the code sent to <span className="break-words font-medium text-ink-secondary">{state.email}</span>.
             </>
           ) : (
-            "Use your @wcpmarkets.com email. A sign‑in code will be sent to it."
+            "Enter your WCP Markets work email. A sign‑in code will be sent to it."
           )}
         </p>
 
@@ -67,11 +88,11 @@ export function LoginForm({ notice }: { notice: string | null }) {
                 name="code"
                 inputMode="numeric"
                 autoComplete="one-time-code"
-                maxLength={6}
-                placeholder="••••••"
+                maxLength={10}
+                placeholder="Code"
                 required
                 autoFocus
-                className={`${field} text-center text-2xl font-semibold tracking-[0.5em]`}
+                className={`${field} text-center text-2xl font-semibold tracking-[0.35em] placeholder:text-base placeholder:font-normal placeholder:tracking-normal`}
               />
             </label>
           ) : (
@@ -83,18 +104,12 @@ export function LoginForm({ notice }: { notice: string | null }) {
                 type="email"
                 inputMode="email"
                 autoComplete="username"
-                placeholder="name@wcpmarkets.com"
+                placeholder="Work email address"
                 required
                 autoFocus
                 className={field}
               />
             </label>
-          )}
-
-          {message && (
-            <p role="alert" className="rounded-xl border border-[#e5645a]/30 bg-[#e5645a]/10 px-3.5 py-2.5 text-sm text-[#f08a80]">
-              {message}
-            </p>
           )}
 
           <button
@@ -105,13 +120,56 @@ export function LoginForm({ notice }: { notice: string | null }) {
             {pending ? (onCode ? "Signing in…" : "Sending code…") : onCode ? "Sign in" : "Email me a code"}
           </button>
 
-          {onCode && (
-            <a href="/admin/login" className="text-center text-sm text-muted transition hover:text-ink">
+          {/* The email step keeps the link's row empty, so the card is the same height on both steps. */}
+          {onCode ? (
+            <a href="/admin/login" className="h-5 text-center text-sm leading-5 text-muted transition hover:text-ink">
               Use a different email
             </a>
+          ) : (
+            <span aria-hidden className="block h-5" />
           )}
         </form>
       </div>
     </main>
+  );
+}
+
+/**
+ * The app's error strip (Android ErrorBanner): full width across the top, the danger
+ * tint over the canvas, a hairline beneath, ⚠ then the message, and a ✕ to close. It
+ * slides down in and back up out, keeping its last text while it leaves.
+ */
+function ErrorStrip({ text, onDismiss }: { text: string | null; onDismiss: () => void }) {
+  const [last, setLast] = useState(text);
+  useEffect(() => {
+    if (text) setLast(text);
+  }, [text]);
+  const shown = text != null;
+
+  return (
+    <div
+      role="alert"
+      aria-hidden={!shown}
+      className={`fixed inset-x-0 top-0 z-50 border-b border-line transition duration-200 ease-out ${
+        shown ? "translate-y-0 opacity-100" : "pointer-events-none -translate-y-full opacity-0 duration-150 ease-in"
+      }`}
+      style={{ background: "linear-gradient(rgba(229, 100, 90, 0.16), rgba(229, 100, 90, 0.16)), var(--color-canvas)" }}
+    >
+      <div className="mx-auto flex max-w-[640px] items-center gap-3 py-1 pl-5 pr-1.5">
+        <span aria-hidden className="text-sm text-[#e5645a]">⚠</span>
+        <p className="flex-1 py-2.5 text-sm font-medium leading-snug text-ink">{last}</p>
+        <button
+          type="button"
+          onClick={onDismiss}
+          tabIndex={shown ? 0 : -1}
+          aria-label="Dismiss"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted transition hover:bg-white/5 hover:text-ink"
+        >
+          <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden>
+            <path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          </svg>
+        </button>
+      </div>
+    </div>
   );
 }
