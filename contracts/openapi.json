@@ -6194,6 +6194,19 @@
         "required": [
           "signedOut"
         ]
+      },
+      "StaffCodeRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "format": "email"
+          }
+        },
+        "required": [
+          "email"
+        ]
       }
     },
     "parameters": {}
@@ -14070,6 +14083,31 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/admin/auth/code": {
+      "post": {
+        "summary": "Email a staff sign-in code to a company address (same answer for any address)",
+        "tags": [
+          "admin"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffCodeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "If the address belongs to staff, a code is on its way"
+          },
+          "429": {
+            "description": "Too many codes requested"
           }
         }
       }

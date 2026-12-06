@@ -6,6 +6,7 @@ import { auth, type AuthEnv } from "../middleware/auth.js";
 import { clientIp } from "../middleware/rate-limit.js";
 import { emailHtml, sendEmail } from "../notify/email.js";
 import { getServiceKey } from "../supabase.js";
+import { isCompanyEmail } from "../staff/identity.js";
 
 /**
  * A receipt / contact email for phone-first accounts (asked for, skippably, at
@@ -119,6 +120,8 @@ export function registerContactEmail(app: OpenAPIHono<AuthEnv>) {
       if (!db) return c.json({ error: "db_unavailable" }, 503);
       const { email } = c.req.valid("json");
       if (UNDELIVERABLE.test(email)) return c.json({ error: "invalid_email" }, 400);
+      // Company addresses belong to staff accounts, which never mix with marketplace ones.
+      if (isCompanyEmail(email)) return c.json({ error: "company_email" }, 400);
 
       const current = await emailsFor(db, uid);
       if (current.email?.toLowerCase() === email) return c.json({ email, verified: true, verificationSent: false }, 200);

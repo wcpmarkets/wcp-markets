@@ -62,7 +62,10 @@ type Row = {
 export function registerNotifications(app: OpenAPIHono<AuthEnv>) {
   // Rows the list shows (shared by the list and the unread count).
   const visible = (db: NonNullable<Awaited<ReturnType<typeof getDb>>>, uid: string) =>
-    db`user_id = ${uid} and status <> 'pending' and not (status = 'skipped' and coalesce(detail, '') in ('topic_off', 'blocked', 'prefs'))`;
+    // Staff alerts sent as pushes before 0046 ("Dispute ready for review"…) are staff
+    // work, not marketplace news: they never show in the app.
+    db`user_id = ${uid} and status <> 'pending' and not (status = 'skipped' and coalesce(detail, '') in ('topic_off', 'blocked', 'prefs'))
+       and coalesce(data->>'type', '') <> 'staff_case'`;
   const unreadCount = async (db: NonNullable<Awaited<ReturnType<typeof getDb>>>, uid: string) =>
     Number((await db<{ n: number }[]>`select count(*)::int as n from public.notifications where ${visible(db, uid)} and read_at is null`)[0]!.n);
 

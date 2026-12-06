@@ -6,56 +6,55 @@ import { revalidatePath } from "next/cache";
 import { adminApi } from "@/lib/admin";
 import { ADMIN_COOKIE, API_URL, SUPABASE_PUBLIC_KEY, SUPABASE_URL, cookieOptions } from "@/lib/admin-session";
 
-/** Nigerian numbers in any usual form → E.164 (+234…). null if it isn't one. */
-function toE164(input: string): string | null {
-  const d = input.replace(/[^\d+]/g, "");
-  let n = d.startsWith("+") ? d.slice(1) : d;
-  if (n.startsWith("0") && n.length === 11) n = "234" + n.slice(1);
-  if (!/^234[789][01]\d{8}$/.test(n)) return null;
-  return "+" + n;
-}
+/** Staff sign in with their company address only (see the API's staff/identity.ts). */
+const STAFF_EMAIL = /^[^s@]+@wcpmarkets.com$/i;
 
-export type LoginState = { step: "phone" | "code"; phone?: string; error?: string };
+export type LoginState = { step: "email" | "code"; email?: string; error?: string };
 
 /**
- * Two-step sign-in in one action: phone → SMS code → verify. The same answer comes
- * back for every number (create_user: false, errors swallowed), so the page can't
- * be used to discover who has an account. Only a staff admin gets a session — the
- * API's own /admin check decides that, not this site.
+ * Two-step sign-in in one action: company email → emailed code → verify. Staff
+ * accounts are separate from marketplace ones: no phone, browser-only, and the app
+ * can't sign them in. The API mints and emails the code (POST /admin/auth/code) and
+ * answers the same for every address, so the page can't be used to find out who is
+ * staff. Only a staff admin gets a session — the API's own /admin check decides that.
  */
 export async function adminLogin(prev: LoginState, form: FormData): Promise<LoginState> {
   if (!SUPABASE_URL || !SUPABASE_PUBLIC_KEY) return { ...prev, error: "Sign-in isn't configured on this server." };
 
-  if (prev.step === "phone") {
-    const phone = toE164(String(form.get("phone") ?? ""));
-    if (!phone) return { step: "phone", error: "Enter a Nigerian mobile number." };
+  if (prev.step === "email") {
+    const email = String(form.get("email") ?? "").trim().toLowerCase();
+    if (!STAFF_EMAIL.test(email)) return { step: "email", error: "Use your @wcpmarkets.com email." };
     try {
-      const r = await fetch(`${SUPABASE_URL}/auth/v1/otp`, {
+      const r = await fetch(`${API_URL}/admin/auth/code`, {
         method: "POST",
-        headers: { apikey: SUPABASE_PUBLIC_KEY, "Content-Type": "application/json" },
-        body: JSON.stringify({ phone, create_user: false }),
-        signal: AbortSignal.timeout(8000),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(10000),
       });
-      if (r.status === 429) return { step: "phone", error: "Too many codes requested. Wait a minute and try again." };
+      if (r.status === 429) return { step: "email", error: "Too many codes requested. Wait a while and try again." };
     } catch {
-      return { step: "phone", error: "Couldn't reach sign-in. Try again." };
+      return { step: "email", error: "Couldn't reach sign-in. Try again." };
     }
-    return { step: "code", phone };
+    return { step: "code", email };
   }
 
-  const phone = prev.phone ?? "";
-  const code = String(form.get("code") ?? "").replace(/\D/g, "");
-  if (code.length < 4) return { ...prev, error: "Enter the code from the SMS." };
-  let s: { access_token?: string; refresh_token?: string; expires_at?: number };
+  const email = prev.email ?? "";
+  const code = String(form.get("code") ?? "").replace(/D/g, "");
+  if (code.length < 6) return { ...prev, error: "Enter the code from the email." };
+  let s: { access_token?: string; refresh_token?: string; expires_at?: number } = {};
   try {
-    const v = await fetch(`${SUPABASE_URL}/auth/v1/verify`, {
-      method: "POST",
-      headers: { apikey: SUPABASE_PUBLIC_KEY, "Content-Type": "application/json" },
-      body: JSON.stringify({ type: "sms", phone, token: code }),
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!v.ok) return { ...prev, error: "That code didn't work. Check it, or start again for a new one." };
-    s = await v.json();
+    // The code comes from Supabase Auth's email OTP; "magiclink" is its older type name.
+    for (const type of ["email", "magiclink"]) {
+      const v = await fetch(`${SUPABASE_URL}/auth/v1/verify`, {
+        method: "POST",
+        headers: { apikey: SUPABASE_PUBLIC_KEY, "Content-Type": "application/json" },
+        body: JSON.stringify({ type, email, token: code }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (v.ok) { s = await v.json(); break; }
+    }
+    if (!s.access_token) return { ...prev, error: "That code didn't work. Check it, or start again for a new one." };
   } catch {
     return { ...prev, error: "Couldn't reach sign-in. Try again." };
   }
@@ -67,9 +66,9 @@ export async function adminLogin(prev: LoginState, form: FormData): Promise<Logi
     cache: "no-store",
     signal: AbortSignal.timeout(8000),
   }).catch(() => null);
-  if (!probe) return { step: "phone", error: "Couldn't reach the API. Try again." };
-  if (probe.status === 403) return { step: "phone", error: "This account doesn't have staff access." };
-  if (!probe.ok) return { step: "phone", error: "The API isn't answering properly. Try again shortly." };
+  if (!probe) return { step: "email", error: "Couldn't reach the API. Try again." };
+  if (probe.status === 403) return { step: "email", error: "This account doesn't have staff access." };
+  if (!probe.ok) return { step: "email", error: "The API isn't answering properly. Try again shortly." };
 
   const since = Math.floor(Date.now() / 1000);
   (await cookies()).set(

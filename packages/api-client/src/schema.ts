@@ -7764,6 +7764,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/auth/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Email a staff sign-in code to a company address (same answer for any address) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["StaffCodeRequest"];
+                };
+            };
+            responses: {
+                /** @description If the address belongs to staff, a code is on its way */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Too many codes requested */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -9241,6 +9286,10 @@ export interface components {
         };
         SignOutResult: {
             signedOut: number;
+        };
+        StaffCodeRequest: {
+            /** Format: email */
+            email: string;
         };
     };
     responses: never;

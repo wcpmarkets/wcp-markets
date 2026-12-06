@@ -26,8 +26,10 @@ let pass = true;
 const check = (l: string, ok: boolean, extra = "") => { if (!ok) pass = false; console.log(`   ${ok ? "✓" : "✗"} ${l}${extra ? ` — ${extra}` : ""}`); };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const H = (t: string) => ({ Authorization: `Bearer ${t}`, "Content-Type": "application/json" });
+/** Staff are their own accounts (0046): a company email and no phone, never a buyer or seller. */
+const STAFF_TAG = /^(ld-admin|ms-a|rp-staff|sc-staff|sl-a|dis-staff|rc-adm)$/;
 async function newUser(tag: string): Promise<{ id: string; token: string }> {
-  const email = `clitest+${tag}${Date.now()}${Math.floor(Math.random() * 1e4)}@wcp-test.local`;
+  const email = `clitest+${tag}${Date.now()}${Math.floor(Math.random() * 1e4)}@${STAFF_TAG.test(tag) ? "wcpmarkets.com" : "wcp-test.local"}`;
   const password = `Test-${Math.random().toString(36).slice(2)}9!`;
   const cr = await fetch(`${BASE}/auth/v1/admin/users`, { method: "POST", headers: { ...admin, "Content-Type": "application/json" }, body: JSON.stringify({ email, password, email_confirm: true }) });
   const { id } = (await cr.json()) as { id: string };
@@ -71,10 +73,13 @@ async function main() {
     const badResolve = await fetch(`${API}/deals/${deal.id}/dispute/resolve`, { method: "POST", headers: H(nonStaff.token), body: JSON.stringify({ resolution: "refund" }) });
     check("non-staff resolve → 403 (deal untouched)", badResolve.status === 403 && (await dealState(deal.id, buyer.token)) === "DISPUTED");
 
-    // Conflict of interest: even a real staff admin who is a PARTY can't resolve their own deal.
-    await sql`insert into public.staff_roles (user_id, role) values (${seller.id}, 'admin') on conflict (user_id) do update set role = 'admin'`;
-    const coi = await fetch(`${API}/deals/${deal.id}/dispute/resolve`, { method: "POST", headers: H(seller.token), body: JSON.stringify({ resolution: "release" }) });
-    check("staff-but-party resolve → 403 conflict_of_interest", coi.status === 403 && ((await coi.json()) as { error: string }).error === "conflict_of_interest", `${coi.status}`);
+    // Staff and marketplace accounts never mix (0046): a buyer or seller can't be made
+    // staff, and a staff account can't use the marketplace.
+    const grant = await sql`insert into public.staff_roles (user_id, role) values (${seller.id}, 'admin')`.then(() => "granted", (e: Error) => e.message);
+    check("staff role refused for a marketplace account", /not a staff account/.test(grant), grant);
+    const staffBuys = await fetch(`${API}/listings/${listing.id}/offers`, { method: "POST", headers: H(adminU.token), body: JSON.stringify({ priceKobo: P }) });
+    check("staff account can't make an offer → 403 staff_account", staffBuys.status === 403 && ((await staffBuys.json()) as { error: string }).error === "staff_account", `${staffBuys.status}`);
+    check("staff account has no app profile → 403", (await fetch(`${API}/me`, { headers: H(adminU.token) })).status === 403);
 
     const rr = await fetch(`${API}/deals/${deal.id}/dispute/respond`, { method: "POST", headers: H(seller.token), body: JSON.stringify({ response: "it was sealed", evidence: "receipt" }) });
     check("seller POST /respond → 200 responded", rr.status === 200 && ((await rr.json()) as { status: string }).status === "responded");
@@ -98,7 +103,7 @@ async function main() {
     await sql`delete from public.outbox where deal_id in (select id from public.deals where seller_id = ${seller.id})`;
     await sql`delete from public.deals where seller_id = ${seller.id}`;
     await sql`delete from public.listings where seller_id = ${seller.id}`;
-    await sql`delete from public.staff_roles where user_id in ${sql([adminU.id, seller.id])}`;
+    await sql`delete from public.staff_roles where user_id = ${adminU.id}`;
     await sql.end({ timeout: 5 });
     for (const u of [seller, buyer, adminU, nonStaff]) await fetch(`${BASE}/auth/v1/admin/users/${u.id}`, { method: "DELETE", headers: admin });
   }

@@ -70,7 +70,7 @@ export function registerListingReview(app: OpenAPIHono<AuthEnv>) {
       const user = c.get("user");
       const db = await getDb();
       if (!db) return c.json({ error: "db_unavailable" }, 503);
-      if (!(await isStaffAdmin(db, user.sub))) return c.json({ error: "forbidden" }, 403);
+      if (!(await isStaffAdmin(db, user))) return c.json({ error: "forbidden" }, 403);
       const { limit = 50 } = c.req.valid("query");
       const rows = await db<
         {
@@ -136,7 +136,7 @@ export function registerListingReview(app: OpenAPIHono<AuthEnv>) {
       const user = c.get("user");
       const db = await getDb();
       if (!db) return c.json({ error: "db_unavailable" }, 503);
-      if (!(await isStaffAdmin(db, user.sub))) return c.json({ error: "forbidden" }, 403);
+      if (!(await isStaffAdmin(db, user))) return c.json({ error: "forbidden" }, 403);
       const { id } = c.req.valid("param");
       const { decision, note } = c.req.valid("json");
       if (decision === "reject" && !note) return c.json({ error: "note_required" }, 400);

@@ -21,6 +21,7 @@ import { registerBookings } from "./routes/bookings.js";
 import { registerAttachments } from "./routes/attachments.js";
 import { registerRecovery } from "./routes/recovery.js";
 import { registerSessions } from "./routes/sessions.js";
+import { registerStaffAuth } from "./routes/staff-auth.js";
 import { registerPayoutAccounts } from "./routes/payout-accounts.js";
 import { registerContactEmail } from "./routes/contact-email.js";
 import { registerSearch } from "./routes/search.js";
@@ -206,6 +207,7 @@ export function createApp() {
   // ── Account recovery + signed-in devices (Phase 3 G) ──────────────────────
   registerRecovery(app);
   registerSessions(app);
+  registerStaffAuth(app);
 
   // ── Escrow webhooks (M4) — raw signed endpoint, not in the client contract ──
   registerWebhooks(app);

@@ -3,6 +3,7 @@ import { getPushSender } from "./fcm.js";
 import { emailHtml, sendEmail } from "./email.js";
 import { emailsFor } from "../routes/contact-email.js";
 import { sendNotificationSms } from "../sms/provider.js";
+import { STAFF_EMAIL_DOMAIN, isTestAddress } from "../staff/identity.js";
 
 /**
  * Notifications. The consumer calls handleNotifyEvent for the outbox topics below; this
@@ -101,18 +102,9 @@ async function forDeal(db: Sql, msg: NotifyMsg): Promise<Note[]> {
   const byBuyer = ev.actor === "BUYER";
   // A case that now waits on a person: tell every staff member (not one who is a party
   // to it). Before, staff only saw it when reconcile flagged it after 48h.
-  const toStaff = async (t: string, b: string) => {
-    const staff = await db<{ user_id: string }[]>`
-      select user_id from public.staff_roles where user_id not in (${d.buyer_id}, ${d.seller_id})`;
-    for (const st of staff) {
-      out.push({
-        urgent: true, userId: st.user_id, topic: "orders", title: t, body: b,
-        key: `deal:${d.id}:${seq}:staff:${st.user_id}`,
-        // Not "deal": staff aren't a party, so the app can't open the deal for them.
-        data: { type: "staff_case", dealId: d.id }, tag: `staff:${d.id}`,
-      });
-    }
-  };
+  // Staff work goes to staff by email, never into the app (0046): staff accounts are
+  // separate, browser-only, and have no devices or in-app list.
+  const toStaff = (t: string, b: string) => alertStaff(db, { key: `deal:${d.id}:${seq}`, dealId: d.id, subject: t, body: b });
 
   switch (ev.action) {
     // ── Negotiation ──
@@ -193,11 +185,11 @@ async function forDeal(db: Sql, msg: NotifyMsg): Promise<Note[]> {
       break;
     case "respond":
       to("buyer", "Seller responded", `${seller} responded to your dispute on ${title}. Our team will review it.`);
-      await toStaff("Dispute ready for review", `Both sides have answered on ${title}. It needs a decision.`);
+      await toStaff("Dispute ready for review", `Both sides have answered on “${title}”. It needs a decision.`);
       break;
     case "claim_deposit":
       to("buyer", "Deposit claim", `${seller} has claimed the caution deposit for ${title}. Our team will review it.`);
-      await toStaff("Deposit claim to review", `The host of ${title} claimed the caution deposit. It needs a decision.`);
+      await toStaff("Deposit claim to review", `The host of “${title}” claimed the caution deposit. It needs a decision.`);
       break;
     case "resolve_release":
     case "resolve_refund":
@@ -211,6 +203,38 @@ async function forDeal(db: Sql, msg: NotifyMsg): Promise<Note[]> {
     // pay (awaiting the webhook), book (told once paid): nothing to say yet.
   }
   return out;
+}
+
+/**
+ * Email every staff admin about a case that needs a decision, once per event: the
+ * staff_alerts row claims (key, staff member) first, so a redelivered outbox poke
+ * sends nothing twice. Only staff-shaped accounts (company email, no phone) qualify.
+ */
+async function alertStaff(db: Sql, a: { key: string; dealId: string; subject: string; body: string }): Promise<void> {
+  const staff = await db<{ user_id: string; email: string }[]>`
+    select s.user_id, lower(u.email) as email from public.staff_roles s join auth.users u on u.id = s.user_id
+    where s.role = 'admin' and lower(u.email) like ${"%@" + STAFF_EMAIL_DOMAIN} and coalesce(u.phone, '') = ''
+      and u.deleted_at is null`;
+  const base = (process.env.ADMIN_CONSOLE_URL ?? "https://wcpmarkets.com/admin").replace(/\/$/, "");
+  const link = `${base}/disputes/${a.dealId}`;
+  for (const st of staff) {
+    const [claimed] = await db<{ id: number }[]>`
+      insert into public.staff_alerts (staff_id, dedupe_key, deal_id, subject, body)
+      values (${st.user_id}, ${a.key}, ${a.dealId}, ${a.subject}, ${a.body})
+      on conflict (staff_id, dedupe_key) do nothing returning id`;
+    if (!claimed) continue;
+    if (isTestAddress(st.email)) {
+      await db`update public.staff_alerts set status = 'skipped', detail = 'test_address' where id = ${claimed.id}`;
+      continue;
+    }
+    const r = await sendEmail({
+      to: st.email,
+      subject: a.subject,
+      text: `${a.body}\n\nOpen it in the staff console: ${link}`,
+      html: emailHtml({ heading: a.subject, paragraphs: [a.body], button: { label: "Open in the console", href: link }, footer: "Sent to WCP Markets staff." }),
+    });
+    await db`update public.staff_alerts set status = ${r.status}, detail = ${r.error ?? r.ref ?? null} where id = ${claimed.id}`;
+  }
 }
 
 async function forMessage(db: Sql, messageId: number): Promise<Note[]> {

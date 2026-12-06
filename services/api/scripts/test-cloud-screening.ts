@@ -29,8 +29,10 @@ let pass = true;
 const check = (l: string, ok: boolean, extra = "") => { if (!ok) pass = false; console.log(`   ${ok ? "✓" : "✗"} ${l}${extra ? ` — ${extra}` : ""}`); };
 const H = (t: string) => ({ Authorization: `Bearer ${t}`, "Content-Type": "application/json" });
 type U = { id: string; token: string };
+/** Staff are their own accounts (0046): a company email and no phone, never a buyer or seller. */
+const STAFF_TAG = /^(ld-admin|ms-a|rp-staff|sc-staff|sl-a|dis-staff|rc-adm)$/;
 async function newUser(tag: string): Promise<U> {
-  const email = `clitest+${tag}${Date.now()}${Math.floor(Math.random() * 1e4)}@wcp-test.local`;
+  const email = `clitest+${tag}${Date.now()}${Math.floor(Math.random() * 1e4)}@${STAFF_TAG.test(tag) ? "wcpmarkets.com" : "wcp-test.local"}`;
   const password = `Test-${Math.random().toString(36).slice(2)}9!`;
   const cr = await fetch(`${BASE}/auth/v1/admin/users`, { method: "POST", headers: { ...admin, "Content-Type": "application/json" }, body: JSON.stringify({ email, password, email_confirm: true }) });
   const { id } = (await cr.json()) as { id: string };

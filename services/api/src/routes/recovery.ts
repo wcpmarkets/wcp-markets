@@ -316,7 +316,7 @@ export function registerRecovery(app: OpenAPIHono<AuthEnv>) {
       const user = c.get("user");
       const db = await getDb();
       if (!db) return c.json({ error: "db_unavailable" }, 503);
-      if (!(await isStaffAdmin(db, user.sub))) return c.json({ error: "forbidden" }, 403);
+      if (!(await isStaffAdmin(db, user))) return c.json({ error: "forbidden" }, 403);
       const status = c.req.valid("query").status ?? "review";
       const rows = await db<(RecoveryRow & { display_name: string | null })[]>`
         select r.*, p.display_name from public.account_recoveries r
@@ -348,7 +348,7 @@ export function registerRecovery(app: OpenAPIHono<AuthEnv>) {
         const user = c.get("user");
         const db = await getDb();
         if (!db) return c.json({ error: "db_unavailable" }, 503);
-        if (!(await isStaffAdmin(db, user.sub))) return c.json({ error: "forbidden" }, 403);
+        if (!(await isStaffAdmin(db, user))) return c.json({ error: "forbidden" }, 403);
         const { id } = c.req.valid("param");
         const row = action === "approve" ? await approveRecovery(db, id) : await cancelRecovery(db, id, "admin");
         if (!row) return c.json({ error: "wrong_state" }, 409);

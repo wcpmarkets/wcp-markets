@@ -53,14 +53,16 @@ async function signIn(u: { email: string | null; phone: string | null; password:
   if (!t) throw new Error(`sign-in failed (${si.status})`);
   return t;
 }
+/** Staff are their own accounts (0046): a company email and no phone, never a buyer or seller. */
+const STAFF_TAG = /^(ld-admin|ms-a|rp-staff|sc-staff|sl-a|dis-staff|rc-adm)$/;
 async function newUser(tag: string, opts: { email?: boolean } = {}): Promise<U> {
-  const email = opts.email === false ? null : `clitest+${tag}${Date.now()}${Math.floor(Math.random() * 1e4)}@wcp-test.local`;
-  const phone = testPhone();
+  const email = opts.email === false ? null : `clitest+${tag}${Date.now()}${Math.floor(Math.random() * 1e4)}@${STAFF_TAG.test(tag) ? "wcpmarkets.com" : "wcp-test.local"}`;
+  const phone = STAFF_TAG.test(tag) ? null : testPhone();
   const password = `Test-${Math.random().toString(36).slice(2)}9!`;
   const cr = await fetch(`${BASE}/auth/v1/admin/users`, {
     method: "POST",
     headers: { ...admin, "Content-Type": "application/json" },
-    body: JSON.stringify({ ...(email ? { email, email_confirm: true } : {}), phone, phone_confirm: true, password }),
+    body: JSON.stringify({ ...(email ? { email, email_confirm: true } : {}), ...(phone ? { phone, phone_confirm: true } : {}), password }),
   });
   const { id } = (await cr.json()) as { id: string };
   if (!id) throw new Error(`create user failed (${cr.status})`);

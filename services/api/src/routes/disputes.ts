@@ -319,7 +319,7 @@ export function registerDisputes(app: OpenAPIHono<AuthEnv>) {
       const user = c.get("user");
       const db = await getDb();
       if (!db) return c.json({ error: "db_unavailable" }, 503);
-      if (!(await isStaffAdmin(db, user.sub))) return c.json({ error: "forbidden" }, 403);
+      if (!(await isStaffAdmin(db, user))) return c.json({ error: "forbidden" }, 403);
       const { id } = c.req.valid("param");
       const b = c.req.valid("json");
 
@@ -385,7 +385,7 @@ export function registerDisputes(app: OpenAPIHono<AuthEnv>) {
       `;
       if (!deal) return c.json({ error: "not_found" }, 404);
       const party = deal.buyer_id === user.sub || deal.seller_id === user.sub;
-      if (!party && !(await isStaffAdmin(db, user.sub))) return c.json({ error: "not_found" }, 404);
+      if (!party && !(await isStaffAdmin(db, user))) return c.json({ error: "not_found" }, 404);
       const [row] = await db<CaseRow[]>`
         select ${db.unsafe(SELECT)} from public.dispute_cases where deal_id = ${id}
       `;
@@ -416,7 +416,7 @@ export function registerDisputes(app: OpenAPIHono<AuthEnv>) {
       const user = c.get("user");
       const db = await getDb();
       if (!db) return c.json({ error: "db_unavailable" }, 503);
-      if (!(await isStaffAdmin(db, user.sub))) return c.json({ error: "forbidden" }, 403);
+      if (!(await isStaffAdmin(db, user))) return c.json({ error: "forbidden" }, 403);
       const rows = await db<
         {
           deal_id: string;
@@ -492,7 +492,7 @@ export function registerDisputes(app: OpenAPIHono<AuthEnv>) {
       const user = c.get("user");
       const db = await getDb();
       if (!db) return c.json({ error: "db_unavailable" }, 503);
-      if (!(await isStaffAdmin(db, user.sub))) return c.json({ error: "forbidden" }, 403);
+      if (!(await isStaffAdmin(db, user))) return c.json({ error: "forbidden" }, 403);
       const { id } = c.req.valid("param");
       const [d] = await db<
         {

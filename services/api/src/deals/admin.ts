@@ -1,4 +1,5 @@
 import type { Sql } from "./commands.js";
+import type { AuthUser } from "../middleware/auth.js";
 
 /**
  * DB-backed staff authorization (M6). Identity comes from the Supabase JWT; whether a
@@ -18,6 +19,11 @@ export async function staffRole(db: Sql, userId: string): Promise<string | null>
   return r?.role ?? null;
 }
 
-export async function isStaffAdmin(db: Sql, userId: string): Promise<boolean> {
-  return (await staffRole(db, userId)) === "admin";
+/**
+ * A staff admin: a staff identity (company email, no phone — see staff/identity.ts)
+ * with the admin role. A marketplace account never passes, even with a role row.
+ */
+export async function isStaffAdmin(db: Sql, user: AuthUser): Promise<boolean> {
+  if (!user.staff) return false;
+  return (await staffRole(db, user.sub)) === "admin";
 }

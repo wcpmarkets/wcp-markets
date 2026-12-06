@@ -6,6 +6,7 @@ import { createOffer, transition } from "../src/deals/commands.js";
 import { buyerFeeKobo, sellerFeeKobo } from "../src/money/fees.js";
 import { settleRefund, settleRelease } from "../src/money/ledger.js";
 import { isStaffAdmin } from "../src/deals/admin.js";
+import { isStaffIdentity } from "../src/staff/identity.js";
 import { reconcile } from "../src/money/reconcile.js";
 
 /**
@@ -28,8 +29,10 @@ const SERVICE = env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY!;
 const admin = { apikey: SERVICE, Authorization: `Bearer ${SERVICE}` };
 let pass = true;
 const check = (l: string, ok: boolean, extra = "") => { if (!ok) pass = false; console.log(`   ${ok ? "✓" : "✗"} ${l}${extra ? ` — ${extra}` : ""}`); };
+/** Staff are their own accounts (0046): a company email and no phone, never a buyer or seller. */
+const STAFF_TAG = /^(ld-admin|ms-a|rp-staff|sc-staff|sl-a|dis-staff|rc-adm)$/;
 async function newUser(tag: string): Promise<string> {
-  const email = `clitest+${tag}${Date.now()}${Math.floor(Math.random() * 1e4)}@wcp-test.local`;
+  const email = `clitest+${tag}${Date.now()}${Math.floor(Math.random() * 1e4)}@${STAFF_TAG.test(tag) ? "wcpmarkets.com" : "wcp-test.local"}`;
   const cr = await fetch(`${BASE}/auth/v1/admin/users`, { method: "POST", headers: { ...admin, "Content-Type": "application/json" }, body: JSON.stringify({ email, password: `Test-${Math.random().toString(36).slice(2)}9!`, email_confirm: true }) });
   return ((await cr.json()) as { id: string }).id;
 }
@@ -106,8 +109,15 @@ async function main() {
 
     // ── D) DB-backed staff role ────────────────────────────────────────────────
     await sql`insert into public.staff_roles (user_id, role) values (${staffUser}, 'admin') on conflict (user_id) do update set role = 'admin'`;
-    check("staff admin recognised", (await isStaffAdmin(sql, staffUser)) === true);
-    check("non-staff user rejected", (await isStaffAdmin(sql, nonStaff)) === false);
+    // The caller as the API sees it: a staff identity is a company email with no phone (0046).
+    const caller = async (id: string) => {
+      const [u] = await sql<{ email: string }[]>`select lower(email) as email from auth.users where id = ${id}`;
+      return { sub: id, phone: null, email: u!.email, staff: isStaffIdentity(u!.email, null), sessionId: null };
+    };
+    check("staff admin recognised", (await isStaffAdmin(sql, await caller(staffUser))) === true);
+    check("non-staff user rejected", (await isStaffAdmin(sql, await caller(nonStaff))) === false);
+    const grant = await sql`insert into public.staff_roles (user_id, role) values (${nonStaff}, 'admin')`.then(() => "granted", (e: Error) => e.message);
+    check("staff role refused for a marketplace account", /not a staff account/.test(grant), grant);
 
     // ── E) dispute-SLA reconcile: a DISPUTED deal stuck >48h is flagged ─────────
     const [sd] = await sql<{ id: string }[]>`

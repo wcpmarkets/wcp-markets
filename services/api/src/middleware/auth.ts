@@ -6,9 +6,15 @@ import {
   type JWTPayload,
 } from "jose";
 import { getDb } from "../db.js";
+import { isStaffIdentity, staffMayCall } from "../staff/identity.js";
 
-/** The authenticated caller, derived from a verified Supabase JWT. */
-export type AuthUser = { sub: string; phone: string | null; sessionId: string | null };
+/**
+ * The authenticated caller, derived from a verified Supabase JWT.
+ * `staff`: a staff identity (company email, no phone; see staff/identity.ts). Staff and
+ * marketplace accounts never mix: a staff token reaches only the console's endpoints,
+ * and a marketplace token never passes a staff check, whatever staff_roles says.
+ */
+export type AuthUser = { sub: string; phone: string | null; email: string | null; staff: boolean; sessionId: string | null };
 
 export type AuthEnv = { Variables: { user: AuthUser } };
 
@@ -61,7 +67,9 @@ export async function verifyAccessToken(token: string): Promise<AuthUser | null>
     if (typeof sub !== "string") return null;
     const sessionId = typeof payload.session_id === "string" ? payload.session_id : null;
     if (!(await sessionAlive(sub, sessionId))) return null;
-    return { sub, phone: readPhone(payload), sessionId };
+    const phone = readPhone(payload) || null;
+    const email = typeof payload.email === "string" && payload.email ? payload.email.toLowerCase() : null;
+    return { sub, phone, email, staff: isStaffIdentity(email, phone), sessionId };
   } catch {
     return null;
   }
@@ -106,6 +114,8 @@ export const auth = createMiddleware<AuthEnv>(async (c, next) => {
   if (!token) return c.json({ error: "unauthorized" }, 401);
   const user = await verifyAccessToken(token);
   if (!user) return c.json({ error: "unauthorized" }, 401);
+  // A staff account can't buy, sell, chat or hold a profile: console endpoints only.
+  if (user.staff && !staffMayCall(c.req.method, c.req.path)) return c.json({ error: "staff_account" }, 403);
   c.set("user", user);
   await next();
 });
