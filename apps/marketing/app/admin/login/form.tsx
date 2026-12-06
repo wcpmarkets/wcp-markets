@@ -13,18 +13,14 @@ export function LoginForm({ notice }: { notice: string | null }) {
   const message = state.error ?? (!onCode ? notice : null);
 
   return (
-    <main className="relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-12">
-      {/* The brand glow behind the card (decorative). */}
+    <main className="flex min-h-screen items-center justify-center px-4 py-12">
       <div
-        aria-hidden
-        className="pointer-events-none absolute left-1/2 top-1/2 h-[520px] w-[520px] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-25 blur-[120px]"
-        style={{ background: "var(--gradient-signature)" }}
-      />
-
-      <div
-        className="relative w-full max-w-[400px] rounded-[var(--radius-card-lg)] border border-line p-8"
-        style={{ background: "var(--gradient-panel-deep)", boxShadow: "var(--shadow-escrow)" }}
+        className="relative w-full max-w-[400px] overflow-hidden rounded-[var(--radius-card-lg)] border border-line p-8"
+        style={{ background: "var(--gradient-panel-deep)", boxShadow: "0 24px 60px rgba(0, 0, 0, 0.45)" }}
       >
+        {/* A thin brand line along the card's top edge: the only colour on the page. */}
+        <div aria-hidden className="absolute inset-x-0 top-0 h-[2px]" style={{ background: "var(--gradient-signature)" }} />
+
         <div className="flex items-center gap-2.5">
           <Image src="/wcp-logomark.png" alt="" width={1306} height={1439} className="h-7 w-auto object-contain" priority />
           <span className="text-[17px] font-bold tracking-[-0.3px] text-ink">WCP Markets</span>
