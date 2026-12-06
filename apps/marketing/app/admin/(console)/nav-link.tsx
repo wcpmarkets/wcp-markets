@@ -16,14 +16,26 @@ export function NavLink({ href, count, children }: { href: string; count: number
   );
 }
 
-/** The tab's count; while its page is on the way, a small spinner in its place. */
+/**
+ * The tab's count. While its page is on the way, a spinner sits over the count, which
+ * stays in place (hidden), so the tab keeps its exact size and the row never shifts.
+ * A tab without a count (its queue didn't load) keeps an empty slot of a "0" badge's
+ * width for the same reason.
+ */
 function Badge({ count }: { count: number | null }) {
   const { pending } = useLinkStatus();
-  if (pending) {
-    return (
-      <span aria-hidden className="ml-1.5 inline-block h-3 w-3 animate-spin rounded-full border-[1.5px] border-muted/40 border-t-ink" />
-    );
-  }
-  if (count == null) return null;
-  return <span className={`ml-1.5 rounded-full px-1.5 text-xs ${count > 0 ? "bg-brand-purple/30 text-ink" : "text-faint"}`}>{count}</span>;
+  return (
+    <span className="relative ml-1.5 inline-flex">
+      <span
+        className={`rounded-full px-1.5 text-xs ${count != null && count > 0 ? "bg-brand-purple/30 text-ink" : "text-faint"} ${pending || count == null ? "invisible" : ""}`}
+      >
+        {count ?? 0}
+      </span>
+      {pending && (
+        <span aria-hidden className="absolute inset-0 flex items-center justify-center">
+          <span className="h-3 w-3 animate-spin rounded-full border-[1.5px] border-muted/40 border-t-ink" />
+        </span>
+      )}
+    </span>
+  );
 }
