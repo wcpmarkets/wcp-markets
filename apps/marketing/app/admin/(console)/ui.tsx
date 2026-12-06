@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { UserSummary } from "@/lib/admin";
 import { who } from "@/lib/admin";
 
@@ -32,4 +33,22 @@ export function Chip({ tone = "muted", children }: { tone?: "muted" | "warn" | "
     ok: "border-lime/50 text-lime",
   }[tone];
   return <span className={`rounded-full border px-2 py-0.5 text-xs ${c}`}>{children}</span>;
+}
+
+/**
+ * Back to a list: a chevron and the list's name. The negative margin cancels the hover
+ * pad, so the chevron lines up with the page's left edge.
+ */
+export function BackLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <Link
+      href={href}
+      className="-ml-2 inline-flex items-center gap-1 self-start rounded-lg py-1 pl-1 pr-2.5 text-sm font-medium text-muted transition hover:bg-white/5 hover:text-ink"
+    >
+      <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden fill="none">
+        <path d="M12.5 4.5 7 10l5.5 5.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      {children}
+    </Link>
+  );
 }

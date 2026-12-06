@@ -1,9 +1,9 @@
 /* eslint-disable @next/next/no-img-element -- signed, short-lived storage URLs; next/image would cache them */
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { adminApi, naira, when, who, type DisputeDetail } from "@/lib/admin";
 import { DisputeDecision } from "../../forms";
-import { Chip, Failed, Person } from "../../ui";
+import { BackLink, Chip, Failed, Person } from "../../ui";
+import { Timeline } from "./timeline";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +46,7 @@ export default async function DisputePage({ params }: { params: Promise<{ id: st
 
   return (
     <div className="flex flex-col gap-4">
-      <Link href="/admin/disputes" className="text-sm text-muted hover:text-ink">← Disputes</Link>
+      <BackLink href="/admin/disputes">Disputes</BackLink>
 
       <header className="flex flex-wrap items-center gap-4">
         {listing?.imageUrl && <img src={listing.imageUrl} alt="" className="h-16 w-16 rounded-lg object-cover" />}
@@ -134,17 +134,7 @@ export default async function DisputePage({ params }: { params: Promise<{ id: st
           )}
         </Card>
         <Card title="Timeline">
-          <ol className="flex flex-col gap-1.5 text-sm">
-            {events.map((e) => (
-              <li key={e.seq} className="flex flex-wrap gap-x-2">
-                <span className="w-28 shrink-0 text-xs text-faint">{when(e.createdAt)}</span>
-                <span className="text-muted">{e.actor.toLowerCase()}</span>
-                <span className="font-medium">{e.action.replaceAll("_", " ")}</span>
-                {e.priceKobo != null && <span className="text-muted">{naira(e.priceKobo)}</span>}
-                {e.reason && <span className="w-full pl-28 text-xs text-faint">{e.reason}</span>}
-              </li>
-            ))}
-          </ol>
+          <Timeline events={events} />
         </Card>
       </div>
     </div>
