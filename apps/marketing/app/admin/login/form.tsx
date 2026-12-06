@@ -4,8 +4,9 @@ import Image from "next/image";
 import { useActionState, useEffect, useState } from "react";
 import { adminLogin, type LoginState } from "../actions";
 
+// read-only while a request runs: dimmed, and no text cursor.
 const field =
-  "w-full rounded-[var(--radius-input)] border border-line bg-canvas-alt px-4 py-3 text-base text-ink outline-none transition placeholder:text-faint focus:border-brand-cyan focus:ring-2 focus:ring-brand-cyan/25";
+  "w-full rounded-[var(--radius-input)] border border-line bg-canvas-alt px-4 py-3 text-base text-ink outline-none transition placeholder:text-faint focus:border-brand-cyan focus:ring-2 focus:ring-brand-cyan/25 read-only:cursor-default read-only:opacity-60";
 
 /** How long an error strip stays before it slides away on its own (the app's notices: 6 s). */
 const NOTICE_MS = 6000;
@@ -92,6 +93,8 @@ export function LoginForm({ notice }: { notice: string | null }) {
                 placeholder="Code"
                 required
                 autoFocus
+                readOnly={pending}
+                aria-busy={pending}
                 className={`${field} text-center text-2xl font-semibold tracking-[0.35em] placeholder:text-base placeholder:font-normal placeholder:tracking-normal`}
               />
             </label>
@@ -107,6 +110,8 @@ export function LoginForm({ notice }: { notice: string | null }) {
                 placeholder="Work email address"
                 required
                 autoFocus
+                readOnly={pending}
+                aria-busy={pending}
                 className={field}
               />
             </label>
