@@ -6,5 +6,13 @@ export const metadata: Metadata = {
 };
 
 export default function AdminRoot({ children }: { children: React.ReactNode }) {
-  return children;
+  return (
+    <>
+      {/* Keep the scrollbar's space reserved on console pages. A short page (the loading
+          skeleton, an empty queue) has no scrollbar and a long one does, and the window
+          narrowing by its width moved the centred header and tabs ~7px on every switch. */}
+      <style>{"html{scrollbar-gutter:stable}"}</style>
+      {children}
+    </>
+  );
 }
