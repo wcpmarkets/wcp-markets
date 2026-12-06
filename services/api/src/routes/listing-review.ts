@@ -5,7 +5,7 @@ import type { Sql } from "../deals/commands.js";
 import { isStaffAdmin } from "../deals/admin.js";
 import { deliver } from "../notify/push.js";
 import type { ScreeningFlag } from "../listings/screening.js";
-import { LISTING_IMAGES_BUCKET, createSignedDownloadUrl } from "../supabase.js";
+import { LISTING_IMAGES_BUCKET, signedPhotoPairsMany } from "../supabase.js";
 import { UserSummarySchema, userSummaries } from "../profiles/summary.js";
 
 /**
@@ -27,7 +27,10 @@ const HeldListingSchema = z
     priceKobo: z.number().int(),
     state: z.string().nullable(),
     city: z.string().nullable(),
+    /** Every listing photo, full size. */
     imageUrls: z.array(z.string()),
+    /** A small square copy of each of imageUrls, same order, for thumbnails. */
+    imageThumbUrls: z.array(z.string()),
     flags: z.array(z.object({ code: z.string(), detail: z.string() }).openapi("HeldListingFlag")),
     seller: UserSummarySchema,
     createdAt: z.string(),
@@ -84,12 +87,7 @@ export function registerListingReview(app: OpenAPIHono<AuthEnv>) {
         from public.listings where status = 'held'
         order by created_at limit ${limit}`;
       const people = await userSummaries(db, rows.map((r) => r.seller_id));
-      const urls = await Promise.all(
-        rows.map(async (r) =>
-          (await Promise.all((r.image_paths ?? []).slice(0, 4).map((p) => createSignedDownloadUrl(LISTING_IMAGES_BUCKET, p))))
-            .filter((u): u is string => !!u),
-        ),
-      );
+      const photos = await signedPhotoPairsMany(LISTING_IMAGES_BUCKET, rows.map((r) => r.image_paths));
       return c.json(
         rows.map((r, i) => ({
           id: r.id,
@@ -100,7 +98,8 @@ export function registerListingReview(app: OpenAPIHono<AuthEnv>) {
           priceKobo: Number(r.price_kobo),
           state: r.state,
           city: r.city,
-          imageUrls: urls[i]!,
+          imageUrls: photos[i]!.full,
+          imageThumbUrls: photos[i]!.thumb,
           flags: r.screening ?? [],
           seller: people.get(r.seller_id)!,
           createdAt: iso(r.created_at)!,

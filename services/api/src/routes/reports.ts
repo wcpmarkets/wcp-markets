@@ -5,6 +5,7 @@ import { getDb } from "../db.js";
 import type { Sql } from "../deals/commands.js";
 import { isStaffAdmin } from "../deals/admin.js";
 import { UserSummarySchema, userSummaries } from "../profiles/summary.js";
+import { LISTING_IMAGES_BUCKET, signedPhotoPairsMany } from "../supabase.js";
 
 /**
  * Phase 3 B — reporting and moderation (migration 0023).
@@ -63,7 +64,14 @@ const ReportQueueItemSchema = z
     reporterId: z.string().uuid(),
     reportedUser: UserSummarySchema,
     listing: z
-      .object({ id: z.string().uuid(), title: z.string(), status: z.string() })
+      .object({
+        id: z.string().uuid(),
+        title: z.string(),
+        status: z.string(),
+        /** The listing's photos now, full size, and a small square copy of each (same order). */
+        imageUrls: z.array(z.string()),
+        imageThumbUrls: z.array(z.string()),
+      })
       .nullable()
       .openapi("ReportedListing"),
     message: z
@@ -270,6 +278,7 @@ export function registerReports(app: OpenAPIHono<AuthEnv>) {
           listing_id: string | null;
           listing_title: string | null;
           listing_status: string | null;
+          listing_image_paths: string[] | null;
           message_id: string | number | null;
           message_body: string | null;
           conversation_id: string | null;
@@ -280,7 +289,7 @@ export function registerReports(app: OpenAPIHono<AuthEnv>) {
         }[]
       >`
         select r.id, r.target_type, r.reason, r.details, r.reporter_id, r.reported_user_id,
-               r.listing_id, l.title as listing_title, l.status as listing_status,
+               r.listing_id, l.title as listing_title, l.status as listing_status, l.image_paths as listing_image_paths,
                r.message_id, m.body as message_body, m.conversation_id,
                r.paused_listing, r.created_at,
                (select count(*) from public.reports o
@@ -297,16 +306,27 @@ export function registerReports(app: OpenAPIHono<AuthEnv>) {
         order by r.created_at
         limit ${limit}
       `;
-      const people = await userSummaries(db, rows.map((r) => r.reported_user_id));
+      const [people, photos] = await Promise.all([
+        userSummaries(db, rows.map((r) => r.reported_user_id)),
+        signedPhotoPairsMany(LISTING_IMAGES_BUCKET, rows.map((r) => r.listing_image_paths)),
+      ]);
       return c.json(
-        rows.map((r) => ({
+        rows.map((r, i) => ({
           id: r.id,
           targetType: r.target_type,
           reason: r.reason,
           details: r.details,
           reporterId: r.reporter_id,
           reportedUser: people.get(r.reported_user_id)!,
-          listing: r.listing_id ? { id: r.listing_id, title: r.listing_title ?? "", status: r.listing_status ?? "" } : null,
+          listing: r.listing_id
+            ? {
+                id: r.listing_id,
+                title: r.listing_title ?? "",
+                status: r.listing_status ?? "",
+                imageUrls: photos[i]!.full,
+                imageThumbUrls: photos[i]!.thumb,
+              }
+            : null,
           message:
             r.message_id != null
               ? { id: Number(r.message_id), body: r.message_body ?? "", conversationId: r.conversation_id ?? "" }

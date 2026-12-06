@@ -1128,12 +1128,26 @@
           },
           "status": {
             "type": "string"
+          },
+          "imageUrls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "imageThumbUrls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
           "id",
           "title",
-          "status"
+          "status",
+          "imageUrls",
+          "imageThumbUrls"
         ]
       },
       "ReportedMessage": {
@@ -1330,6 +1344,12 @@
               "type": "string"
             }
           },
+          "imageThumbUrls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "flags": {
             "type": "array",
             "items": {
@@ -1359,6 +1379,7 @@
           "state",
           "city",
           "imageUrls",
+          "imageThumbUrls",
           "flags",
           "seller",
           "createdAt",

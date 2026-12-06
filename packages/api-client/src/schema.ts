@@ -8075,6 +8075,8 @@ export interface components {
             id: string;
             title: string;
             status: string;
+            imageUrls: string[];
+            imageThumbUrls: string[];
         } | null;
         ReportedMessage: {
             id: number;
@@ -8125,6 +8127,7 @@ export interface components {
             state: string | null;
             city: string | null;
             imageUrls: string[];
+            imageThumbUrls: string[];
             flags: components["schemas"]["HeldListingFlag"][];
             seller: components["schemas"]["UserSummary"];
             createdAt: string;

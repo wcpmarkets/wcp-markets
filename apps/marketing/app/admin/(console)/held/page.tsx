@@ -1,5 +1,6 @@
 import { adminApi, ago, naira, type HeldListing } from "@/lib/admin";
 import { ListingReview } from "../forms";
+import { PhotoRow } from "../thumb";
 import { Chip, Empty, Failed, Person } from "../ui";
 
 export const dynamic = "force-dynamic";
@@ -46,14 +47,7 @@ export default async function Held() {
                 <span className="font-medium">{x.title}</span> · {naira(x.priceKobo)}
                 {x.city || x.state ? <span className="text-muted"> · {[x.city, x.state].filter(Boolean).join(", ")}</span> : null}
               </p>
-              {x.imageUrls.length > 0 && (
-                <div className="flex gap-2">
-                  {x.imageUrls.map((u) => (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img key={u} src={u} alt="" className="h-20 w-20 rounded-lg object-cover" />
-                  ))}
-                </div>
-              )}
+              <PhotoRow full={x.imageUrls} thumbs={x.imageThumbUrls} alt="Listing photo" size="h-20 w-20" />
               {x.description && (
                 <blockquote className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-canvas px-3 py-2 text-sm">
                   {x.description}

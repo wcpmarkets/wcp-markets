@@ -40,3 +40,15 @@ export function Thumb({ full, thumb, alt, size = "h-24 w-24" }: { full: string; 
     </a>
   );
 }
+
+/** A row of thumbnails for full-size links (no thumbnails from an older API: the full image is used). */
+export function PhotoRow({ full, thumbs, alt, size }: { full: readonly string[]; thumbs?: readonly string[]; alt: string; size?: string }) {
+  if (full.length === 0) return null;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {full.map((u, i) => (
+        <Thumb key={u} full={u} thumb={thumbs?.[i] ?? u} alt={`${alt} ${i + 1}`} size={size} />
+      ))}
+    </div>
+  );
+}

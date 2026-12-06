@@ -116,44 +116,72 @@ export async function deleteStorageObject(bucket: string, path: string): Promise
 export const LISTING_IMAGES_BUCKET = "listing-images";
 export const ATTACHMENTS_BUCKET = "attachments";
 
+/** One resized (cover-cropped square) signed link, or null. Storage can't batch-sign transforms. */
+async function signThumb(key: string, bucket: string, path: string, px: number, expiresIn: number): Promise<string | null> {
+  try {
+    const res = await fetch(`${storageBase()}/object/sign/${bucket}/${path}`, {
+      method: "POST",
+      headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ expiresIn, transform: { width: px, height: px, resize: "cover" } }),
+    });
+    if (!res.ok) return null;
+    return `${storageBase()}${((await res.json()) as { signedURL: string }).signedURL}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Thumbnail links for many paths, in order (null where one won't sign), at most 8 requests at a time. */
+export async function createSignedThumbUrls(bucket: string, paths: readonly string[], px = 192, expiresIn = 3600): Promise<(string | null)[]> {
+  const key = await getServiceKey();
+  const out: (string | null)[] = paths.map(() => null);
+  if (!key) return out;
+  let next = 0;
+  const worker = async () => {
+    while (next < paths.length) {
+      const i = next++;
+      out[i] = await signThumb(key, bucket, paths[i]!, px, expiresIn);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(8, paths.length) }, worker));
+  return out;
+}
+
 /**
- * Signed links for photos shown as small thumbnails: for each path, the full-size link
- * and a resized one (Storage image transformation, cover-cropped square). The pair stays
- * together: a photo whose full link won't sign is left out of both lists, and a missing
- * thumbnail falls back to the full image.
+ * Full-size and thumbnail links for several photo lists at once: one batch sign for every
+ * full-size link, thumbnails at most 8 at a time. Each pair stays together: a photo whose
+ * full link won't sign is left out of both lists, and a missing thumbnail falls back to
+ * the full image.
  */
+export async function signedPhotoPairsMany(
+  bucket: string,
+  lists: readonly (readonly string[] | null | undefined)[],
+  thumbPx = 192,
+  expiresIn = 3600,
+): Promise<{ full: string[]; thumb: string[] }[]> {
+  const flat = lists.flatMap((l) => l ?? []);
+  const [full, thumb] = flat.length
+    ? await Promise.all([createSignedDownloadUrls(bucket, flat, expiresIn), createSignedThumbUrls(bucket, flat, thumbPx, expiresIn)])
+    : [[], []];
+  let k = 0;
+  return lists.map((l) => {
+    const out = { full: [] as string[], thumb: [] as string[] };
+    for (let j = 0; j < (l?.length ?? 0); j++, k++) {
+      const u = full[k];
+      if (!u) continue;
+      out.full.push(u);
+      out.thumb.push(thumb[k] ?? u);
+    }
+    return out;
+  });
+}
+
+/** signedPhotoPairsMany for one list. */
 export async function signedPhotoPairs(
   bucket: string,
   paths: readonly string[] | null | undefined,
   thumbPx = 192,
   expiresIn = 3600,
 ): Promise<{ full: string[]; thumb: string[] }> {
-  if (!paths?.length) return { full: [], thumb: [] };
-  const key = await getServiceKey();
-  const [full, thumb] = await Promise.all([
-    createSignedDownloadUrls(bucket, paths, expiresIn),
-    Promise.all(
-      paths.map(async (p) => {
-        if (!key) return null;
-        try {
-          const res = await fetch(`${storageBase()}/object/sign/${bucket}/${p}`, {
-            method: "POST",
-            headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-            body: JSON.stringify({ expiresIn, transform: { width: thumbPx, height: thumbPx, resize: "cover" } }),
-          });
-          if (!res.ok) return null;
-          return `${storageBase()}${((await res.json()) as { signedURL: string }).signedURL}`;
-        } catch {
-          return null;
-        }
-      }),
-    ),
-  ]);
-  const out = { full: [] as string[], thumb: [] as string[] };
-  full.forEach((u, i) => {
-    if (!u) return;
-    out.full.push(u);
-    out.thumb.push(thumb[i] ?? u);
-  });
-  return out;
+  return (await signedPhotoPairsMany(bucket, [paths], thumbPx, expiresIn))[0]!;
 }

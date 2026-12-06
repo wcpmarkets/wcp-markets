@@ -1,5 +1,6 @@
 import { adminApi, ago, type ReportQueueItem } from "@/lib/admin";
 import { ReportDecision } from "../forms";
+import { PhotoRow } from "../thumb";
 import { Chip, Empty, Failed, Person } from "../ui";
 
 export const dynamic = "force-dynamic";
@@ -52,6 +53,9 @@ export default async function Reports() {
                   Listing: <span className="font-medium">{x.listing.title}</span>{" "}
                   <span className="text-muted">({x.listing.status.replace("_", " ")})</span>
                 </p>
+              )}
+              {x.listing && (
+                <PhotoRow full={x.listing.imageUrls ?? []} thumbs={x.listing.imageThumbUrls} alt="Listing photo" size="h-16 w-16" />
               )}
               {x.message && (
                 <blockquote className="whitespace-pre-wrap break-words rounded-lg bg-canvas px-3 py-2 text-sm">{x.message.body}</blockquote>
