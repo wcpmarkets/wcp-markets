@@ -5,7 +5,7 @@ import { getDb } from "../db.js";
 import { transition } from "../deals/commands.js";
 import { isStaffAdmin } from "../deals/admin.js";
 import { userSummaries, UserSummarySchema } from "../profiles/summary.js";
-import { LISTING_IMAGES_BUCKET, createSignedDownloadUrls } from "../supabase.js";
+import { ATTACHMENTS_BUCKET, LISTING_IMAGES_BUCKET, signedPhotoPairs } from "../supabase.js";
 import { idem } from "./idem.js";
 
 /**
@@ -103,12 +103,18 @@ const DisputeDetailSchema = z
         imageUrl: z.string().nullable(),
         /** Every listing photo, in the listing's order (the first is imageUrl). Current photos, not a snapshot at payment. */
         imageUrls: z.array(z.string()),
+        /** A small square copy of each of imageUrls, same order, for thumbnails. */
+        imageThumbUrls: z.array(z.string()),
       })
       .nullable()
       .openapi("AdminDealListing"),
     buyer: UserSummarySchema,
     seller: UserSummarySchema,
     buyerDisputes30d: z.number().int(),
+    /** Thumbnails of the case's evidence photos, in the same order as case.buyerPhotoUrls / sellerPhotoUrls. */
+    evidenceThumbs: z
+      .object({ buyer: z.array(z.string()), seller: z.array(z.string()) })
+      .openapi("AdminEvidenceThumbs"),
     events: z.array(AdminDealEventSchema),
     /** The buyer–seller thread on this listing, oldest first (last 200). */
     messages: z.array(AdminMessageSchema),
@@ -555,9 +561,19 @@ export function registerDisputes(app: OpenAPIHono<AuthEnv>) {
         `,
         userSummaries(db, [d.buyer_id, d.seller_id]),
       ]);
+      // Evidence photos signed with thumbnails; the case's full-size lists are replaced by the
+      // pair's, so a thumbnail always sits at the same index as its full image.
+      const caseRow = caseRows[0];
+      const [buyerPhotos, sellerPhotos, baseCase] = await Promise.all([
+        signedPhotoPairs(ATTACHMENTS_BUCKET, caseRow?.buyer_photo_paths),
+        signedPhotoPairs(ATTACHMENTS_BUCKET, caseRow?.seller_photo_paths),
+        caseRow ? toCase(caseRow) : null,
+      ]);
+      const caseView = baseCase ? { ...baseCase, buyerPhotoUrls: buyerPhotos.full, sellerPhotoUrls: sellerPhotos.full } : null;
       return c.json(
         {
-          case: caseRows[0] ? await toCase(caseRows[0]) : null,
+          case: caseView,
+          evidenceThumbs: { buyer: buyerPhotos.thumb, seller: sellerPhotos.thumb },
           deal: { id: d.id, state: d.state, priceKobo: Number(d.price_kobo), qty: d.qty, createdAt: iso(d.created_at) },
           listing: d.title
             ? {
@@ -589,8 +605,8 @@ export function registerDisputes(app: OpenAPIHono<AuthEnv>) {
   );
 }
 
-/** Signs every listing photo for the console in one batch; a path that won't sign is left out. */
-async function listingPhotos(paths: string[] | null): Promise<{ imageUrl: string | null; imageUrls: string[] }> {
-  const urls = (await createSignedDownloadUrls(LISTING_IMAGES_BUCKET, paths ?? [])).filter((u): u is string => !!u);
-  return { imageUrl: urls[0] ?? null, imageUrls: urls };
+/** Every listing photo for the console: full size, plus a thumbnail of each. */
+async function listingPhotos(paths: string[] | null) {
+  const p = await signedPhotoPairs(LISTING_IMAGES_BUCKET, paths);
+  return { imageUrl: p.full[0] ?? null, imageUrls: p.full, imageThumbUrls: p.thumb };
 }

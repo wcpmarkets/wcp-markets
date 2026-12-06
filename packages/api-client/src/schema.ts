@@ -8858,7 +8858,12 @@ export interface components {
             status: string;
             imageUrl: string | null;
             imageUrls: string[];
+            imageThumbUrls: string[];
         } | null;
+        AdminEvidenceThumbs: {
+            buyer: string[];
+            seller: string[];
+        };
         AdminDealEvent: {
             seq: number;
             actor: string;
@@ -8884,6 +8889,7 @@ export interface components {
             buyer: components["schemas"]["UserSummary"];
             seller: components["schemas"]["UserSummary"];
             buyerDisputes30d: number;
+            evidenceThumbs: components["schemas"]["AdminEvidenceThumbs"];
             events: components["schemas"]["AdminDealEvent"][];
             messages: components["schemas"]["AdminMessage"][];
         };

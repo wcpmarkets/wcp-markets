@@ -1,22 +1,21 @@
-/* eslint-disable @next/next/no-img-element -- signed, short-lived storage URLs; next/image would cache them */
 import { notFound } from "next/navigation";
 import { adminApi, naira, when, who, type DisputeDetail } from "@/lib/admin";
 import { DisputeDecision } from "../../forms";
 import { BackLink, Chip, Failed, Person } from "../../ui";
+import { Thumb } from "../../thumb";
 import { Timeline } from "./timeline";
 
 export const dynamic = "force-dynamic";
 
 const OPEN = ["DISPUTED", "DISPUTED_RESPONDED"];
 
-function Photos({ urls, alt = "Evidence photo" }: { urls: string[]; alt?: string }) {
-  if (urls.length === 0) return null;
+/** Full-size links with their thumbnails (an API without thumbnails: the full image twice). */
+function Photos({ full, thumbs, alt = "Evidence photo" }: { full: string[]; thumbs?: string[]; alt?: string }) {
+  if (full.length === 0) return null;
   return (
     <div className="mt-2 flex flex-wrap gap-2">
-      {urls.map((u, i) => (
-        <a key={u} href={u} target="_blank" rel="noreferrer" title="Open full size">
-          <img src={u} alt={`${alt} ${i + 1}`} className="h-24 w-24 rounded-lg border border-line object-cover transition hover:border-line-hover hover:opacity-90" />
-        </a>
+      {full.map((u, i) => (
+        <Thumb key={u} full={u} thumb={thumbs?.[i] ?? u} alt={`${alt} ${i + 1}`} />
       ))}
     </div>
   );
@@ -43,6 +42,8 @@ export default async function DisputePage({ params }: { params: Promise<{ id: st
   const depositClaim = events.some((e) => e.action === "claim_deposit");
   // An API from before imageUrls existed sends none: fall back to the one photo it does send.
   const listingPhotos = listing?.imageUrls ?? (listing?.imageUrl ? [listing.imageUrl] : []);
+  const listingThumbs = listing?.imageThumbUrls;
+  const evidence = r.data.evidenceThumbs;
   const open = OPEN.includes(deal.state) && c?.status !== "resolved";
   const name = (sid: string) => (sid === buyer.id ? `${who(buyer)} (buyer)` : sid === seller.id ? `${who(seller)} (seller)` : "Someone else");
 
@@ -51,11 +52,7 @@ export default async function DisputePage({ params }: { params: Promise<{ id: st
       <BackLink href="/admin/disputes">Disputes</BackLink>
 
       <header className="flex flex-wrap items-center gap-4">
-        {listing?.imageUrl && (
-          <a href={listing.imageUrl} target="_blank" rel="noreferrer" title="Open full size" className="shrink-0">
-            <img src={listing.imageUrl} alt="" className="h-16 w-16 rounded-lg object-cover" />
-          </a>
-        )}
+        {listingPhotos[0] && <Thumb full={listingPhotos[0]} thumb={listingThumbs?.[0] ?? listingPhotos[0]} alt="Listing photo" size="h-16 w-16" />}
         <div className="min-w-0">
           <h1 className="text-xl font-bold">{listing?.title ?? "(listing gone)"}</h1>
           <p className="text-sm text-muted">
@@ -82,7 +79,7 @@ export default async function DisputePage({ params }: { params: Promise<{ id: st
       {listingPhotos.length > 0 && (
         <Card title={`Listing photos (${listingPhotos.length})`}>
           <p className="text-xs text-faint">As the listing shows them now. Click one to open it full size.</p>
-          <Photos urls={listingPhotos} alt="Listing photo" />
+          <Photos full={listingPhotos} thumbs={listingThumbs} alt="Listing photo" />
         </Card>
       )}
 
@@ -92,7 +89,7 @@ export default async function DisputePage({ params }: { params: Promise<{ id: st
             <>
               <p className="whitespace-pre-wrap">{c.reason}</p>
               {c.buyerEvidence && <p className="mt-2 whitespace-pre-wrap text-sm text-ink-secondary">{c.buyerEvidence}</p>}
-              <Photos urls={c.buyerPhotoUrls} />
+              <Photos full={c.buyerPhotoUrls} thumbs={evidence?.buyer} />
               <p className="mt-2 text-xs text-faint">{when(c.createdAt)}</p>
             </>
           ) : (
@@ -104,7 +101,7 @@ export default async function DisputePage({ params }: { params: Promise<{ id: st
             <>
               <p className="whitespace-pre-wrap">{c.sellerResponse}</p>
               {c.sellerEvidence && <p className="mt-2 whitespace-pre-wrap text-sm text-ink-secondary">{c.sellerEvidence}</p>}
-              <Photos urls={c.sellerPhotoUrls} />
+              <Photos full={c.sellerPhotoUrls} thumbs={evidence?.seller} />
               <p className="mt-2 text-xs text-faint">{when(c.respondedAt)}</p>
             </>
           ) : (

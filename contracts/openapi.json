@@ -4438,6 +4438,12 @@
             "items": {
               "type": "string"
             }
+          },
+          "imageThumbUrls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -4446,7 +4452,29 @@
           "lane",
           "status",
           "imageUrl",
-          "imageUrls"
+          "imageUrls",
+          "imageThumbUrls"
+        ]
+      },
+      "AdminEvidenceThumbs": {
+        "type": "object",
+        "properties": {
+          "buyer": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "seller": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "buyer",
+          "seller"
         ]
       },
       "AdminDealEvent": {
@@ -4553,6 +4581,9 @@
           "buyerDisputes30d": {
             "type": "integer"
           },
+          "evidenceThumbs": {
+            "$ref": "#/components/schemas/AdminEvidenceThumbs"
+          },
           "events": {
             "type": "array",
             "items": {
@@ -4573,6 +4604,7 @@
           "buyer",
           "seller",
           "buyerDisputes30d",
+          "evidenceThumbs",
           "events",
           "messages"
         ]

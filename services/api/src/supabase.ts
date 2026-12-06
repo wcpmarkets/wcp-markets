@@ -115,3 +115,45 @@ export async function deleteStorageObject(bucket: string, path: string): Promise
 
 export const LISTING_IMAGES_BUCKET = "listing-images";
 export const ATTACHMENTS_BUCKET = "attachments";
+
+/**
+ * Signed links for photos shown as small thumbnails: for each path, the full-size link
+ * and a resized one (Storage image transformation, cover-cropped square). The pair stays
+ * together: a photo whose full link won't sign is left out of both lists, and a missing
+ * thumbnail falls back to the full image.
+ */
+export async function signedPhotoPairs(
+  bucket: string,
+  paths: readonly string[] | null | undefined,
+  thumbPx = 192,
+  expiresIn = 3600,
+): Promise<{ full: string[]; thumb: string[] }> {
+  if (!paths?.length) return { full: [], thumb: [] };
+  const key = await getServiceKey();
+  const [full, thumb] = await Promise.all([
+    createSignedDownloadUrls(bucket, paths, expiresIn),
+    Promise.all(
+      paths.map(async (p) => {
+        if (!key) return null;
+        try {
+          const res = await fetch(`${storageBase()}/object/sign/${bucket}/${p}`, {
+            method: "POST",
+            headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+            body: JSON.stringify({ expiresIn, transform: { width: thumbPx, height: thumbPx, resize: "cover" } }),
+          });
+          if (!res.ok) return null;
+          return `${storageBase()}${((await res.json()) as { signedURL: string }).signedURL}`;
+        } catch {
+          return null;
+        }
+      }),
+    ),
+  ]);
+  const out = { full: [] as string[], thumb: [] as string[] };
+  full.forEach((u, i) => {
+    if (!u) return;
+    out.full.push(u);
+    out.thumb.push(thumb[i] ?? u);
+  });
+  return out;
+}
