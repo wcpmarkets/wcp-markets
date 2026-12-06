@@ -4,7 +4,7 @@ import postgres from "postgres";
 import { fetchSsm } from "../src/secrets.js";
 
 /**
- * Removes everything scripts/seed-my-store.ts made, and nothing else: the seeded
+ * Removes everything scripts/seed-my-store.ts made (every SEED_SET), and nothing else: the seeded
  * listings (with their photos), the test buyers' deals and reviews and every row hung
  * off them, the withdrawals scripts/seed-my-payouts.ts made (idempotency key seed:*),
  * the notifications they caused, and the @wcp-seed.local accounts.
@@ -31,16 +31,18 @@ const DOMAIN = "wcp-seed.local";
 async function main() {
   const sql = postgres((await fetchSsm("/wcp/api/database-url"))!, { prepare: false, max: 2 });
   try {
-    const [helper] = await sql<{ id: string; meta: { seed?: { seller: string; listings: string[] } } }[]>`
-      select id, raw_app_meta_data as meta from auth.users where email = ${`seed-helper@${DOMAIN}`}`;
-    const seed = helper?.meta?.seed;
-    const listings = seed?.listings ?? [];
-    const buyers = (await sql<{ id: string }[]>`select id from auth.users where email like ${`seed-buyer-%@${DOMAIN}`}`).map((r) => r.id);
+    // One helper per seeded set (seed-helper@, seed-helper-2@, …).
+    const helpers = await sql<{ id: string; meta: { seed?: { seller: string; listings: string[] } } }[]>`
+      select id, raw_app_meta_data as meta from auth.users where email like ${`seed-helper%@${DOMAIN}`}`;
+    const seeds = helpers.map((h) => h.meta?.seed).filter((x): x is { seller: string; listings: string[] } => !!x);
+    const sellers = [...new Set(seeds.map((x) => x.seller))];
+    const listings = seeds.flatMap((x) => x.listings);
+    const buyers = (await sql<{ id: string }[]>`select id from auth.users where email like ${`seed-buyer%@${DOMAIN}`}`).map((r) => r.id);
     const deals = (await sql<{ id: string }[]>`
       select id from public.deals where listing_id = any(${listings}::uuid[]) or buyer_id = any(${buyers}::uuid[])`).map((r) => r.id);
     const photos = (await sql<{ p: string }[]>`
       select unnest(image_paths) as p from public.listings where id = any(${listings}::uuid[])`).map((r) => r.p);
-    console.log(`helper: ${helper ? "yes" : "none"} · listings ${listings.length} · photos ${photos.length} · buyers ${buyers.length} · deals ${deals.length}`);
+    console.log(`helpers: ${helpers.length} · sellers ${sellers.length} · listings ${listings.length} · photos ${photos.length} · buyers ${buyers.length} · deals ${deals.length}`);
     if (!APPLY) { console.log("dry run — pass --apply to delete"); return; }
 
     await sql.begin(async (tx) => {
@@ -52,16 +54,16 @@ async function main() {
       if (r.length) console.log(`   ${t}: ${r.length}`);
     }
     // seed-my-payouts.ts: its withdrawals (their lines went with the deals' payouts above).
-    if (seed?.seller) {
-      const w = await sql`delete from public.withdrawals where seller_id = ${seed.seller} and idempotency_key like 'seed:%' returning 1`;
+    for (const seller of sellers) {
+      const w = await sql`delete from public.withdrawals where seller_id = ${seller} and idempotency_key like 'seed:%' returning 1`;
       if (w.length) console.log(`   withdrawals: ${w.length}`);
       // A payout account seeded without a real Paystack recipient (seed_rcp_*); a real one is kept.
-      const pa = await sql`delete from public.payout_accounts where user_id = ${seed.seller} and recipient_code like 'seed_rcp_%' returning 1`;
+      const pa = await sql`delete from public.payout_accounts where user_id = ${seller} and recipient_code like 'seed_rcp_%' returning 1`;
       if (pa.length) console.log(`   seeded payout account: ${pa.length}`);
     }
-    if (seed?.seller) {
+    for (const seller of sellers) {
       const n = await sql`
-        delete from public.notifications where user_id = ${seed.seller}
+        delete from public.notifications where user_id = ${seller}
           and (data->>'dealId' = any(${deals}::text[]) or data->>'listingId' = any(${listings}::text[])) returning 1`;
       console.log(`   notifications: ${n.length}`);
     }
@@ -72,10 +74,10 @@ async function main() {
       const r = await fetch(`${BASE}/storage/v1/object/listing-images`, { method: "DELETE", headers: admin, body: JSON.stringify({ prefixes: photos }) });
       console.log(`   photos removed: ${r.ok}`);
     }
-    for (const u of [...buyers, ...(helper ? [helper.id] : [])]) {
+    for (const u of [...buyers, ...helpers.map((h) => h.id)]) {
       await fetch(`${BASE}/auth/v1/admin/users/${u}`, { method: "DELETE", headers: admin });
     }
-    console.log(`\nremoved ${listings.length} listings, ${deals.length} deals and reviews, ${buyers.length + (helper ? 1 : 0)} seed accounts ✅`);
+    console.log(`\nremoved ${listings.length} listings, ${deals.length} deals and reviews, ${buyers.length + helpers.length} seed accounts ✅`);
   } finally {
     await sql.end({ timeout: 5 });
   }

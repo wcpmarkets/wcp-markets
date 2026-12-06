@@ -42,3 +42,25 @@ credits apply. It also fetched three new photos from Wikimedia Commons:
 | Phone & laptop repairs — Gwarinpa | [Réparateur-dépanneur de téléphones mobiles 1.jpg](https://commons.wikimedia.org/wiki/File:R%C3%A9parateur-d%C3%A9panneur_de_t%C3%A9l%C3%A9phones_mobiles_1.jpg) | Karim Diarra | CC BY-SA 4.0 |
 
 `scripts/cleanup-my-store-seed.ts --apply` removes the seeded listings and their photo copies.
+
+## Second seeded store (seed-my-store.ts SEED_SET=2)
+
+Twelve listings on a second account, so there's a seller other than you to buy from.
+All photos are fetched from Wikimedia Commons:
+
+| Listing | Source | Author | Licence |
+|---|---|---|---|
+| Samsung Galaxy S23 Ultra — 256GB | [SAMSUNG Galaxy S23 SERIES.jpg](https://commons.wikimedia.org/wiki/File:SAMSUNG_Galaxy_S23_SERIES.jpg) | Dinkun Chen | CC BY-SA 4.0 |
+| MacBook Air M2 — 8GB, 256GB, Starlight | [M2 Macbook Air Starlight model.jpg](https://commons.wikimedia.org/wiki/File:M2_Macbook_Air_Starlight_model.jpg) | KKPCW (Kyu3) | CC BY-SA 4.0 |
+| Ergonomic office chair — mesh back | [ErgoFlip Active Ergonomic Chair eye view.jpg](https://commons.wikimedia.org/wiki/File:ErgoFlip_Active_Ergonomic_Chair_eye_view.jpg) | Willaw1507 | CC BY-SA 4.0 |
+| 3.5kVA petrol generator — key start | [Portable electrical generator angle.jpg](https://commons.wikimedia.org/wiki/File:Portable_electrical_generator_angle.jpg) | Petr.adamek (uploader) | CC BY-SA 3.0 |
+| Panasonic 1.5HP split AC — inverter | [Panasonic AIR CONDITIONER INDOOR UNIT CS-C10KJ2 (2).jpg](https://commons.wikimedia.org/wiki/File:Panasonic_AIR_CONDITIONER_INDOOR_UNIT_CS-C10KJ2_(2).jpg) | Dinkun Chen | CC BY-SA 4.0 |
+| GE side-by-side refrigerator | [US Domestic Refrigerator GE.jpg](https://commons.wikimedia.org/wiki/File:US_Domestic_Refrigerator_GE.jpg) | Infrogmation of New Orleans | CC BY-SA 4.0 |
+| 4-bedroom duplex to let, Karu | [A Duplex on top of Karu Hill.jpg](https://commons.wikimedia.org/wiki/File:A_Duplex_on_top_of_Karu_Hill.jpg) | Offordile234 | CC BY-SA 4.0 |
+| Studio shortlet, Jabi Lake | [Modern living room with stylish furniture and a view of the outdoors in a cozy apartment setting.jpg](https://commons.wikimedia.org/wiki/File:Modern_living_room_with_stylish_furniture_and_a_view_of_the_outdoors_in_a_cozy_apartment_setting.jpg) | Shixart1985 | CC BY 2.0 |
+| Honda Accord 2018 | [2018 Honda Accord front 4.1.18.jpg](https://commons.wikimedia.org/wiki/File:2018_Honda_Accord_front_4.1.18.jpg) | Kevauto | CC BY-SA 4.0 |
+| Toyota Corolla LE 2015 | [2015 Toyota Corolla LE front 5.6.18.jpg](https://commons.wikimedia.org/wiki/File:2015_Toyota_Corolla_LE_front_5.6.18.jpg) | Kevauto | CC BY-SA 4.0 |
+| Plumbing repairs & installations — Gwarinpa | [Sink unclogging repair.jpg](https://commons.wikimedia.org/wiki/File:Sink_unclogging_repair.jpg) | Plumberondemand | CC BY-SA 4.0 |
+| AC installation & servicing | [DAIKIN AIR CONDITIONER OUTDOOR UNIT (23).jpg](https://commons.wikimedia.org/wiki/File:DAIKIN_AIR_CONDITIONER_OUTDOOR_UNIT_(23).jpg) | Dinkun Chen | CC BY-SA 4.0 |
+
+The same cleanup script removes these too.

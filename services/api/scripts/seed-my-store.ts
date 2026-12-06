@@ -13,6 +13,11 @@ import { buyerFeeKobo } from "../src/money/fees.js";
  *
  *   SEED_PHONE=234XXXXXXXXXX API_URL=https://…execute-api… npx tsx scripts/seed-my-store.ts
  *
+ * SEED_SET=2 seeds a second, different store (other listings, other buyers) onto
+ * another account, so there's a seller other than you to buy from. It may target the
+ * account by SEED_USER_ID instead of SEED_PHONE. Each set has its own helper, so either
+ * can be seeded once; the cleanup script removes every set.
+ *
  * How it stays honest with the rest of the system:
  * - Listings are POSTed through the API (contract, lane rules, screening) by a helper
  *   account, then moved to the target seller. The API only takes the owner's own
@@ -38,12 +43,17 @@ const BASE = env.SUPABASE_URL!;
 const SERVICE = env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY!;
 const API = process.env.API_URL!;
 const PHONE = process.env.SEED_PHONE?.replace(/\D/g, "");
-if (!API || !PHONE) throw new Error("set API_URL and SEED_PHONE");
+const USER_ID = process.env.SEED_USER_ID;
+const SET = process.env.SEED_SET ?? "1";
+if (SET !== "1" && SET !== "2") throw new Error("SEED_SET is 1 or 2");
+if (!API || (!PHONE && !USER_ID)) throw new Error("set API_URL and SEED_PHONE or SEED_USER_ID");
 const admin = { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, "Content-Type": "application/json" };
 const H = (t: string) => ({ Authorization: `Bearer ${t}`, "Content-Type": "application/json" });
 const N = (naira: number) => naira * 100;
 export const SEED_DOMAIN = "wcp-seed.local";
-const HELPER_EMAIL = `seed-helper@${SEED_DOMAIN}`;
+// Set 1 keeps its original addresses; later sets add -N.
+const SUFFIX = SET === "1" ? "" : `-${SET}`;
+const HELPER_EMAIL = `seed-helper${SUFFIX}@${SEED_DOMAIN}`;
 const BUCKET = "listing-images";
 const STATE = "Abuja (FCT)";
 
@@ -51,16 +61,16 @@ const STATE = "Abuja (FCT)";
 type Photo = { copyOf: string; nth?: number } | { commons: string };
 type Seed = { key: string; body: Record<string, unknown>; photos: Photo[] };
 
-const goods = (category: string, title: string, description: string, price: number, condition: string, stock: number, city: string, attrs: Record<string, unknown>, photos: Photo[], key: string): Seed => ({
+const goods = (category: string, title: string, description: string, price: number, condition: string, stock: number, city: string, attrs: Record<string, unknown>, photos: Photo[], key: string, modes = ["deliver", "meet"]): Seed => ({
   key, photos,
   body: {
     lane: "goods", category, title, description, priceKobo: N(price), condition, stock, negotiable: true,
     state: STATE, city, location: `${city}, Abuja`,
-    attributes: { delivery: { modes: ["deliver", "meet"] }, ...attrs },
+    attributes: { delivery: { modes }, ...attrs },
   },
 });
 
-const SEEDS: Seed[] = [
+const SEEDS_1: Seed[] = [
   goods("phones", "iPhone 13 Pro — 128GB, Graphite", "UK-used, battery health 89%, Face ID and True Tone working. No scratches on the screen. Comes with box and a USB-C to Lightning cable.", 520_000, "used", 2, "Gwarinpa",
     { brand: "Apple", storage: "128GB", warranty: "1m" }, [{ copyOf: "iPhone 13 Pro — 128GB, Graphite" }], "iphone"),
   goods("gaming", "Sony PlayStation 5 Slim (Disc Edition)", "Brand new and sealed, with one DualSense controller. Receipt available. Pick up in Wuse or I deliver across Abuja.", 780_000, "new", 4, "Wuse",
@@ -135,8 +145,106 @@ const SEEDS: Seed[] = [
   },
 ];
 
+/** Set 2: a different store across all four lanes, mostly around Gwarinpa, Jabi and
+ *  Kubwa. Photos are Wikimedia Commons, credited in scripts/DEMO-LISTING-PHOTOS.md. */
+const SEEDS_2: Seed[] = [
+  goods("phones", "Samsung Galaxy S23 Ultra — 256GB", "UK-used, no scratches, battery health 92%. S Pen, box and fast charger included. Swap welcome.", 680_000, "used", 1, "Gwarinpa",
+    { brand: "Samsung", storage: "256GB", warranty: "1m" }, [{ commons: "File:SAMSUNG Galaxy S23 SERIES.jpg" }], "s23"),
+  goods("laptops", "MacBook Air M2 — 8GB, 256GB, Starlight", "Bought in March, 41 battery cycles. Comes in the original box with the 30W charger.", 850_000, "used", 1, "Jabi",
+    { brand: "Apple", ram: "8GB", storage: "256GB", warranty: "1m" }, [{ commons: "File:M2 Macbook Air Starlight model.jpg" }], "macbook"),
+  goods("furniture", "Ergonomic office chair — mesh back", "Brand new, still boxed. Adjustable lumbar support, armrests and headrest. Assembly on delivery within Abuja.", 145_000, "new", 6, "Gwarinpa",
+    { warranty: "6m" }, [{ commons: "File:ErgoFlip Active Ergonomic Chair eye view.jpg" }], "chair"),
+  goods("appliances", "3.5kVA petrol generator — key start", "Neatly used for four months, recently serviced. Quiet and fuel-efficient; runs a fridge, TV and fans.", 320_000, "used", 1, "Kubwa",
+    { warranty: "7d" }, [{ commons: "File:Portable electrical generator angle.jpg" }], "generator", ["meet"]),
+  goods("appliances", "Panasonic 1.5HP split AC — inverter", "New in box with installation kit. Inverter, so it's easy on power. Installation can be arranged.", 410_000, "new", 3, "Gwarinpa",
+    { brand: "Panasonic", warranty: "manufacturer" }, [{ commons: "File:Panasonic AIR CONDITIONER INDOOR UNIT CS-C10KJ2 (2).jpg" }], "ac"),
+  goods("appliances", "GE side-by-side refrigerator", "Tokunbo, cools fast, water dispenser working. Moving out, so it has to go this month.", 560_000, "used", 1, "Jabi",
+    { brand: "GE", warranty: "7d" }, [{ commons: "File:US Domestic Refrigerator GE.jpg" }], "fridge", ["meet"]),
+  {
+    key: "duplex",
+    photos: [{ commons: "File:A Duplex on top of Karu Hill.jpg" }],
+    body: {
+      lane: "property", category: "house", title: "4-bedroom duplex to let, Karu",
+      description: "Newly built 4-bed duplex with BQ, all rooms en-suite. Gated close, borehole, ample parking, close to the expressway. Yearly rent.",
+      priceKobo: N(4_800_000), state: STATE, city: "Karu", location: "Karu, Abuja",
+      attributes: { propertyType: "house", dealType: "rent", beds: 4, baths: 5, amenities: ["power", "water", "security", "parking"] },
+    },
+  },
+  {
+    key: "studio",
+    photos: [{ commons: "File:Modern living room with stylish furniture and a view of the outdoors in a cozy apartment setting.jpg" }],
+    body: {
+      lane: "property", category: "apartment", title: "Studio shortlet, Jabi Lake",
+      description: "Bright serviced studio a short walk from Jabi Lake Mall. Netflix, fast Wi-Fi, inverter backup and a kitchenette.",
+      priceKobo: N(35_000), state: STATE, city: "Jabi", location: "Jabi, Abuja",
+      attributes: {
+        propertyType: "apartment", dealType: "shortlet", beds: 1, baths: 1, minNights: 1, maxGuests: 2,
+        cleaningKobo: N(7_500), cautionKobo: N(30_000), amenities: ["power", "wifi", "ac", "security", "kitchen"],
+      },
+    },
+  },
+  {
+    key: "accord",
+    photos: [{ commons: "File:2018 Honda Accord front 4.1.18.jpg" }],
+    body: {
+      lane: "vehicles", category: "cars", title: "Honda Accord 2018", priceKobo: N(19_500_000),
+      description: "Foreign used, 1.5 turbo, clean interior and no accident history. Customs papers available.",
+      state: STATE, city: "Kubwa", location: "Kubwa, Abuja",
+      attributes: { make: "Honda", model: "Accord", year: 2018, mileageKm: 62_000, transmission: "automatic", fuel: "petrol", body: "saloon", vehicleCondition: "foreign_used", registration: "registered" },
+    },
+  },
+  {
+    key: "corolla",
+    photos: [{ commons: "File:2015 Toyota Corolla LE front 5.6.18.jpg" }],
+    body: {
+      lane: "vehicles", category: "cars", title: "Toyota Corolla LE 2015", priceKobo: N(11_200_000),
+      description: "Nigerian used, second owner, very economical. New tyres and battery, AC blowing cold.",
+      state: STATE, city: "Gwarinpa", location: "Gwarinpa, Abuja",
+      attributes: { make: "Toyota", model: "Corolla", year: 2015, mileageKm: 118_000, transmission: "automatic", fuel: "petrol", body: "saloon", vehicleCondition: "nigerian_used", registration: "registered" },
+    },
+  },
+  {
+    key: "plumbing",
+    photos: [{ commons: "File:Sink unclogging repair.jpg" }],
+    body: {
+      lane: "services", category: "Home Services", title: "Plumbing repairs & installations — Gwarinpa",
+      description: "Leaks, blocked sinks and toilets, water heaters and new bathroom fittings. Same-day call-outs across Gwarinpa, Jabi and Kubwa.",
+      priceKobo: 0, state: STATE, city: "Gwarinpa", location: "Gwarinpa, Abuja",
+      attributes: {
+        serviceType: "Plumbing",
+        rateCard: [
+          { name: "Call-out & diagnosis", fromKobo: N(5_000) },
+          { name: "Unblock sink or toilet", fromKobo: N(10_000) },
+          { name: "Water heater installation", fromKobo: N(20_000) },
+          { name: "Full bathroom fitting" },
+        ],
+        coverageKm: 15, availability: ["today", "this_week", "emergency"],
+      },
+    },
+  },
+  {
+    key: "acservice",
+    photos: [{ commons: "File:DAIKIN AIR CONDITIONER OUTDOOR UNIT (23).jpg" }],
+    body: {
+      lane: "services", category: "Home Services", title: "AC installation & servicing",
+      description: "Split and standing units: installation, gas refill, cleaning and repairs. Parts warranty on every job.",
+      priceKobo: 0, state: STATE, city: "Jabi", location: "Jabi, Abuja",
+      attributes: {
+        serviceType: "AC & refrigeration",
+        rateCard: [
+          { name: "Servicing (per unit)", fromKobo: N(8_000) },
+          { name: "Gas refill", fromKobo: N(15_000) },
+          { name: "Split unit installation", fromKobo: N(25_000) },
+        ],
+        coverageKm: 20, availability: ["this_week"],
+      },
+    },
+  },
+];
+const SEEDS = SET === "1" ? SEEDS_1 : SEEDS_2;
+
 /** Six buyers, each completing one deal and leaving one review. */
-const REVIEWS = [
+const REVIEWS_1 = [
   { name: "Chinedu Okafor", on: "ps5", rating: 5, body: "Sealed PS5 exactly as listed. We met at Wuse, quick and friendly, and escrow made it stress-free." },
   { name: "Aisha Bello", on: "elitebook", rating: 5, body: "The laptop looks almost new and the battery holds well. Would buy from this store again." },
   { name: "Tunde Adeyemi", on: "iphone", rating: 4, body: "Phone is clean and the battery health was as described. Delivery took a day longer than promised." },
@@ -144,6 +252,12 @@ const REVIEWS = [
   { name: "Ibrahim Musa", on: "ps5", rating: 3, body: "Console works fine, but I waited two days for a reply before we agreed on pickup." },
   { name: "Funke Ajayi", on: "elitebook", rating: 2, body: "The charger wasn't original and one key sticks a little. The seller offered a fix; still waiting on it." },
 ];
+const REVIEWS_2 = [
+  { name: "Obinna Chukwu", on: "s23", rating: 5, body: "Phone was exactly as described and the seller met me at Gwarinpa the same evening." },
+  { name: "Zainab Lawal", on: "chair", rating: 4, body: "Comfortable chair and it came assembled. Delivery was a few hours late." },
+  { name: "Kunle Adebayo", on: "ac", rating: 5, body: null },
+];
+const REVIEWS = SET === "1" ? REVIEWS_1 : REVIEWS_2;
 
 const pw = () => `Seed-${randomUUID()}9!`;
 async function createUser(body: object): Promise<string> {
@@ -177,8 +291,10 @@ async function main() {
   const sql = postgres((await fetchSsm("/wcp/api/database-url"))!, { prepare: false, max: 2 });
   const started = new Date();
   try {
-    const [target] = await sql<{ id: string }[]>`select id from auth.users where phone = ${PHONE!}`;
-    if (!target) throw new Error("no account with that phone");
+    const [target] = USER_ID
+      ? await sql<{ id: string }[]>`select id from auth.users where id = ${USER_ID}`
+      : await sql<{ id: string }[]>`select id from auth.users where phone = ${PHONE!}`;
+    if (!target) throw new Error("no such account");
     const seller = target.id;
     const [already] = await sql`select 1 from auth.users where email = ${HELPER_EMAIL}`;
     if (already) throw new Error("already seeded — run scripts/cleanup-my-store-seed.ts first");
@@ -230,7 +346,7 @@ async function main() {
     let n = 0;
     for (const rv of REVIEWS) {
       n++;
-      const buyer = await createUser({ email: `seed-buyer-${n}@${SEED_DOMAIN}`, password: pw(), email_confirm: true });
+      const buyer = await createUser({ email: `seed-buyer${SUFFIX}-${n}@${SEED_DOMAIN}`, password: pw(), email_confirm: true });
       await sql`
         insert into public.profiles (id, display_name) values (${buyer}, ${rv.name})
         on conflict (id) do update set display_name = excluded.display_name`;
