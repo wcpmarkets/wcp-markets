@@ -15,11 +15,27 @@ export function LoginForm({ notice }: { notice: string | null }) {
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-12">
       <div
-        className="relative w-full max-w-[400px] overflow-hidden rounded-[var(--radius-card-lg)] border border-line p-8"
+        className="relative w-full max-w-[400px] rounded-[var(--radius-card-lg)] border border-line p-8"
         style={{ background: "var(--gradient-panel-deep)", boxShadow: "0 24px 60px rgba(0, 0, 0, 0.45)" }}
       >
-        {/* A thin brand line along the card's top edge: the only colour on the page. */}
-        <div aria-hidden className="absolute inset-x-0 top-0 h-[2px]" style={{ background: "var(--gradient-signature)" }} />
+        {/* The brand gradient as the card's top border: it follows the rounded corners and
+            fades out down the sides. A ring (the mask keeps only the border band) laid over
+            the grey border, then faded from the top. The only colour besides the button. */}
+        <div
+          aria-hidden
+          className="pointer-events-none absolute -inset-px rounded-[inherit]"
+          style={{ maskImage: "linear-gradient(to bottom, #000, transparent 38%)", WebkitMaskImage: "linear-gradient(to bottom, #000, transparent 38%)" }}
+        >
+          <div
+            className="absolute inset-0 rounded-[inherit] p-[1.5px]"
+            style={{
+              background: "var(--gradient-signature)",
+              WebkitMask: "linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)",
+              WebkitMaskComposite: "xor",
+              mask: "linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0)",
+            }}
+          />
+        </div>
 
         <div className="flex items-center gap-2.5">
           <Image src="/wcp-logomark.png" alt="" width={1306} height={1439} className="h-7 w-auto object-contain" priority />
